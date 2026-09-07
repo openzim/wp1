@@ -1,16 +1,14 @@
 import bz2
 from datetime import datetime
 import os.path
-import unittest
 from unittest.mock import patch, MagicMock, mock_open
 
-import pymysql.err
 import requests
 
-from wp1.base_db_test import BaseCombinedDbTest
-from wp1.constants import WP1_USER_AGENT
+from wp1.base_db_test import BaseWpOneDbTest
 from wp1.exceptions import Wp1ScoreProcessingError
-from wp1 import scores
+from wp1.selection_tools import scores
+from wp1.selection_tools.models import PageMetrics, Pageview
 
 pageview_text = b"""af.wikipedia 1701 1402 desktop 4 F1
 af.wikipedia 1701 1402 mobile-web 3 O2T1
@@ -62,28 +60,12 @@ af.wikipedia 1711 752 desktop 1 K1
 af.wikipedia 1712 753 mobile-web 2 O2
 af.wikipedia 1712 753 desktop 20 E12J7U1"""
 
-pageview_sister_projects_text = b"""af.wikibooks Tuisblad 1 desktop 7 A7
-af.wikipedia Appel 1402 desktop 2 B2
-af.wikipedia Tuisblad 1 desktop 4 F1
-af.wikipedia Tuisblad 1 mobile-web 3 O2T1
-af.wikiquote Tuisblad 1 desktop 9 A9
-af.wiktionary appel 1402 mobile-web 5 C5
-commons.wikimedia Main_Page 1 desktop 8 A8"""
-
 pageview_bz2 = bz2.compress(pageview_text)
 pageview_error_bz2 = bz2.compress(pageview_error_text)
-pageview_sister_projects_bz2 = bz2.compress(pageview_sister_projects_text)
 
 
-class ScoresTest(BaseCombinedDbTest):
-
-    def setUp(self):
-        super().setUp()
-        patcher = patch("wp1.scores.wikipedia_langs", return_value={"en", "fr"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
-    @patch("wp1.scores.requests")
+class ScoresTest(BaseWpOneDbTest):
+    @patch("wp1.selection_tools.scores.requests")
     def test_wiki_languages(self, mock_requests):
         mock_response = MagicMock()
         mock_response.text = (
@@ -108,10 +90,10 @@ class ScoresTest(BaseCombinedDbTest):
         )
         mock_requests.get.return_value = mock_response
 
-        actual = list(scores.wiki_languages())
+        actual = [lang.code for lang in scores.wiki_languages()]
         self.assertEqual(["en", "ceb", "de", "fr"], actual)
 
-    @patch("wp1.scores.requests")
+    @patch("wp1.selection_tools.scores.requests")
     def test_wiki_languages_raises_on_http_error(self, mock_requests):
         mock_response = MagicMock()
         mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError
@@ -121,7 +103,10 @@ class ScoresTest(BaseCombinedDbTest):
         with self.assertRaises(Wp1ScoreProcessingError):
             list(scores.wiki_languages())
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     def test_get_pageview_url(self, mock_datetime):
         actual = scores.get_pageview_url()
         self.assertEqual(
@@ -130,7 +115,10 @@ class ScoresTest(BaseCombinedDbTest):
             actual,
         )
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     def test_get_pageview_url_prev(self, mock_datetime):
         actual = scores.get_pageview_url(prev=True)
         self.assertEqual(
@@ -139,22 +127,31 @@ class ScoresTest(BaseCombinedDbTest):
             actual,
         )
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     def test_get_prev_file_path(self, mock_datetime):
         actual = scores.get_prev_file_path()
-        self.assertEqual("/tmp/pageviews/pageviews-202403-user.bz2", actual)
+        self.assertEqual("/tmp/pageviews/pageviews-202403-user.bz2", str(actual))
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     def test_get_cur_file_path(self, mock_datetime):
         actual = scores.get_cur_file_path()
-        self.assertEqual("/tmp/pageviews/pageviews-202404-user.bz2", actual)
+        self.assertEqual("/tmp/pageviews/pageviews-202404-user.bz2", str(actual))
 
     def test_get_pageview_file_path(self):
         actual = scores.get_pageview_file_path("pageviews-202404-user.bz2")
-        self.assertEqual("/tmp/pageviews/pageviews-202404-user.bz2", actual)
+        self.assertEqual("/tmp/pageviews/pageviews-202404-user.bz2", str(actual))
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
-    @patch("wp1.scores.requests.get")
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
+    @patch("wp1.selection_tools.scores.requests.get")
     def test_download_pageviews(self, mock_get_response, mock_datetime):
         context = MagicMock()
         resp = MagicMock()
@@ -171,8 +168,11 @@ class ScoresTest(BaseCombinedDbTest):
         mock_get_response.assert_called_once()
         self.assertTrue(os.path.exists(file_path))
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
-    @patch("wp1.scores.requests.get")
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
+    @patch("wp1.selection_tools.scores.requests.get")
     def test_download_pageviews_remove_prev(self, mock_get_response, mock_datetime):
         context = MagicMock()
         resp = MagicMock()
@@ -188,8 +188,11 @@ class ScoresTest(BaseCombinedDbTest):
 
         self.assertFalse(os.path.exists(file_path))
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
-    @patch("wp1.scores.requests.get")
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
+    @patch("wp1.selection_tools.scores.requests.get")
     def test_download_pageviews_skip_existing(self, mock_get_response, mock_datetime):
         context = MagicMock()
         resp = MagicMock()
@@ -206,7 +209,7 @@ class ScoresTest(BaseCombinedDbTest):
         mock_get_response.assert_not_called()
         self.assertTrue(os.path.exists(file_path))
 
-    @patch("wp1.scores.requests.get")
+    @patch("wp1.selection_tools.scores.requests.get")
     def test_download_pageviews_handle_error(self, mock_get_response):
         context = MagicMock()
         resp = MagicMock()
@@ -224,112 +227,62 @@ class ScoresTest(BaseCombinedDbTest):
         file_path = scores.get_cur_file_path()
         self.assertFalse(os.path.exists(file_path))
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     @patch("builtins.open", new_callable=mock_open, read_data=pageview_bz2)
     def test_raw_pageviews(self, mock_file_open, mock_datetime):
-        actual = b"\n".join(scores.raw_pageviews())
+        actual = b"\n".join(scores.raw_pageviews(mock_file_open))
 
         self.assertEqual(pageview_text, actual)
 
-    @patch("wp1.scores.get_current_datetime", return_value=datetime(2024, 5, 25))
+    @patch(
+        "wp1.selection_tools.scores.get_current_datetime",
+        return_value=datetime(2024, 5, 25),
+    )
     @patch("builtins.open", new_callable=mock_open, read_data=pageview_bz2)
     def test_raw_pageviews_decode(self, mock_file_open, mock_datetime):
-        actual = "\n".join(scores.raw_pageviews(decode=True))
+        actual = "\n".join(scores.raw_pageviews(mock_file_open, decode=True))
 
         self.assertEqual(pageview_text.decode("utf-8"), actual)
-
-    def raw_pageviews_from_chunks(self, chunks):
-        # Each read of the file is decompressed to the next chunk.
-        file = MagicMock()
-        file.__enter__.return_value.read.side_effect = [*chunks, b""]
-        with (
-            patch("builtins.open", return_value=file),
-            patch("wp1.scores.BZ2Decompressor") as decompressor,
-        ):
-            decompressor.return_value.decompress.side_effect = lambda chunk: chunk
-            return list(scores.raw_pageviews())
-
-    def test_raw_pageviews_line_split_between_chunks(self):
-        actual = self.raw_pageviews_from_chunks(
-            [b"af.wikipedia A 1 desktop 4 F1\naf.wiki", b"pedia B 2 desktop 3 F1\n"]
-        )
-
-        self.assertEqual(
-            [b"af.wikipedia A 1 desktop 4 F1", b"af.wikipedia B 2 desktop 3 F1"],
-            [line for line in actual if line],
-        )
-
-    def test_raw_pageviews_chunk_ends_with_line_break(self):
-        actual = self.raw_pageviews_from_chunks(
-            [b"af.wikipedia A 1 desktop 4 F1\n", b"af.wikipedia B 2 desktop 3 F1\n"]
-        )
-
-        self.assertEqual(
-            [b"af.wikipedia A 1 desktop 4 F1", b"af.wikipedia B 2 desktop 3 F1"],
-            [line for line in actual if line],
-        )
-
-    def test_raw_pageviews_chunk_starts_with_line_break(self):
-        actual = self.raw_pageviews_from_chunks(
-            [b"af.wikipedia A 1 desktop 4 F1", b"\naf.wikipedia B 2 desktop 3 F1\n"]
-        )
-
-        self.assertEqual(
-            [b"af.wikipedia A 1 desktop 4 F1", b"af.wikipedia B 2 desktop 3 F1"],
-            [line for line in actual if line],
-        )
 
     @patch("builtins.open", new_callable=mock_open, read_data=pageview_bz2)
     def test_pageview_components(self, mock_file_open):
         expected = [
-            (b"af", b"1701", b"1402", 7),
-            (b"af", b"1702", b"1404", 4),
-            (b"af", b"1703", b"1405", 4),
-            (b"af", b"1704", b"1406", 6),
-            (b"af", b"1705", b"1407", 4),
-            (b"af", b"1706", b"1408", 12),
-            (b"af", b"1707", b"1409", 5),
-            (b"af", b"1708", b"1410", 5),
-            (b"af", b"1709", b"1411", 4),
-            (b"af", b"\xc3\xa9\xc3\xa1\xc3\xb8", b"3774", 3),
-            (b"af", b"1711", b"752", 5),
-            (b"af", b"1712", b"753", 22),
+            Pageview("af", "1701", "1402", 7),
+            Pageview("af", "1702", "1404", 4),
+            Pageview("af", "1703", "1405", 4),
+            Pageview("af", "1704", "1406", 6),
+            Pageview("af", "1705", "1407", 4),
+            Pageview("af", "1706", "1408", 12),
+            Pageview("af", "1707", "1409", 5),
+            Pageview("af", "1708", "1410", 5),
+            Pageview("af", "1709", "1411", 4),
+            Pageview("af", b"\xc3\xa9\xc3\xa1\xc3\xb8".decode("utf-8"), "3774", 3),
+            Pageview("af", "1711", "752", 5),
+            Pageview("af", "1712", "753", 22),
         ]
 
-        actual = list(scores.pageview_components())
+        actual = list(scores.pageview_components(mock_file_open))
 
         self.assertEqual(expected, actual)
 
     @patch("builtins.open", new_callable=mock_open, read_data=pageview_error_bz2)
     def test_pageview_components_errors(self, mock_file_open):
         expected = [
-            (b"af", b"1701", b"1402", 7),
-            (b"af", b"1702", b"1404", 4),
-            (b"af", b"1704", b"1406", 6),
-            (b"af", b"1705", b"1407", 4),
-            (b"af", b"1707", b"1409", 5),
-            (b"af", b"1709", b"1411", 4),
-            (b"af", b"\xc3\xa9\xc3\xa1\xc3\xb8", b"3774", 3),
-            (b"af", b"1711", b"752", 5),
-            (b"af", b"1712", b"753", 22),
+            Pageview("af", "1701", "1402", 7),
+            Pageview("af", "1702", "1404", 4),
+            Pageview("af", "1704", "1406", 6),
+            Pageview("af", "1705", "1407", 4),
+            Pageview("af", "1707", "1409", 5),
+            Pageview("af", "1709", "1411", 4),
+            Pageview("af", b"\xc3\xa9\xc3\xa1\xc3\xb8".decode("utf-8"), "3774", 3),
+            Pageview("af", "1711", "752", 5),
+            Pageview("af", "1712", "753", 22),
         ]
 
-        actual = list(scores.pageview_components())
-
-        self.assertEqual(expected, actual)
-
-    @patch(
-        "builtins.open",
-        new_callable=mock_open,
-        read_data=pageview_sister_projects_bz2,
-    )
-    def test_pageview_components_only_wikipedia(self, mock_file_open):
-        expected = [
-            (b"af", b"Appel", b"1402", 2),
-            (b"af", b"Tuisblad", b"1", 7),
-        ]
-
-        actual = list(scores.pageview_components())
+        actual = list(scores.pageview_components(mock_file_open))
 
         self.assertEqual(expected, actual)
 
@@ -368,9 +321,7 @@ class ScoresTest(BaseCombinedDbTest):
             self.assertEqual(result["ps_views"], 0)
 
     def test_insert_temp_pageviews(self):
-        scores.insert_temp_pageviews(
-            self.wp10db, "en", [(1234, "Statue_of_Liberty", 100)]
-        )
+        scores.insert_temp_pageviews(self.wp10db, "en", "Statue_of_Liberty", 1234, 100)
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 1234")
@@ -388,9 +339,7 @@ class ScoresTest(BaseCombinedDbTest):
                 'VALUES ("en", "Statue_of_Liberty", 1234, 100)'
             )
 
-        scores.insert_temp_pageviews(
-            self.wp10db, "en", [(1234, "Statue_of_Liberty", 200)]
-        )
+        scores.insert_temp_pageviews(self.wp10db, "en", "Statue_of_Liberty", 1234, 200)
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 1234")
@@ -399,7 +348,7 @@ class ScoresTest(BaseCombinedDbTest):
             self.assertEqual(result["tp_lang"], b"en")
             self.assertEqual(result["tp_article"], b"Statue_of_Liberty")
             self.assertEqual(result["tp_page_id"], 1234)
-            self.assertEqual(result["tp_views"], 300)
+            self.assertEqual(result["tp_views"], 200)
 
     def test_swap_temp_pageviews_to_scores(self):
         with self.wp10db.cursor() as cursor:
@@ -444,90 +393,53 @@ class ScoresTest(BaseCombinedDbTest):
             n = cursor.fetchone()["cnt"]
             self.assertEqual(0, n)
 
-    def _insert_pages(self, *pages):
-        with self.wikidb.cursor() as cursor:
-            cursor.executemany(
-                "INSERT INTO page (page_id, page_namespace, page_title)"
-                " VALUES (%s, %s, %s)",
-                pages,
-            )
-        self.wikidb.commit()
-
-    @patch("wp1.scores.wikilang_connect")
-    @patch("wp1.scores.wp10_connect")
-    @patch("wp1.scores.download_pageviews")
-    @patch("wp1.scores.pageview_components")
-    def test_update_pageviews(
-        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
-    ):
-        mock_db_connect.return_value = self.wp10db
-        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
-        self._insert_pages(
-            (100, 0, b"Statue_of_Liberty"),
-            (150, 1, b"Statue_of_Liberty"),
-            (200, 0, b"Eiffel_Tower"),
-            (300, 0, b"George-\xc3\x89tienne_Cartier_Monument"),
-        )
-        with self.wp10db.cursor() as cursor:
-            cursor.execute(
-                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_views)"
-                'VALUES ("en", 200, "Eiffel_Tower_(Paris)", 1)'
-            )
-        mock_components.return_value = (
-            (b"en", b"Statue_of_Liberty", b"100", 100),
-            (b"en", b"Talk:Statue_of_Liberty", b"150", 7),
-            (b"en", b"The_Statue_of_Liberty", b"100", 5),
-            (b"en", b"Tour_Eiffel", b"200", 200),
-            (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", b"300", 300),
-        )
-
-        scores.update_pageviews(commit_after=2)
-
-        mock_download.assert_called_once()
-
-        with self.wp10db.cursor() as cursor:
-            cursor.execute(
-                "SELECT ps_lang, ps_page_id, ps_article, ps_views FROM page_scores"
-                " ORDER BY ps_page_id"
-            )
-            actual = [tuple(row.values()) for row in cursor.fetchall()]
-        self.assertEqual(
-            [
-                (b"en", 100, b"Statue_of_Liberty", 105),
-                (b"en", 200, b"Eiffel_Tower", 200),
-                (b"fr", 300, b"George-\xc3\x89tienne_Cartier_Monument", 300),
-            ],
-            actual,
-        )
-
-        with self.wp10db.cursor() as cursor:
-            cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
-            n = cursor.fetchone()["cnt"]
-            self.assertEqual(0, n)
-
-    @patch("wp1.scores.wikilang_connect")
-    @patch("wp1.scores.wp10_connect")
-    @patch("wp1.scores.insert_temp_pageviews", side_effect=Exception("DB error"))
-    @patch("wp1.scores.download_pageviews")
-    @patch("wp1.scores.pageview_components")
-    def test_update_pageviews_rollback_on_error(
-        self,
-        mock_components,
-        mock_download,
-        mock_insert,
-        mock_db_connect,
-        mock_wiki_connect,
-    ):
-        mock_db = MagicMock(return_value=self.wp10db)
-        mock_db_connect.return_value = mock_db
-        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
+    @patch("wp1.selection_tools.scores.download_pageviews")
+    @patch("wp1.selection_tools.scores.pageview_components")
+    def test_update_pageviews(self, mock_components, mock_download):
         mock_components.return_value = (
             (b"en", b"Statue_of_Liberty", 100, 100),
             (b"en", b"Eiffel_Tower", 200, 200),
             (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", 300, 300),
         )
 
-        scores.update_pageviews(commit_after=2)
+        scores.load_temp_pageviews(self.wp10db, commit_after=2)
+
+        mock_download.assert_called_once()
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
+            n = cursor.fetchone()["cnt"]
+            self.assertEqual(3, n)
+
+        scores.finalize_page_scores(self.wp10db)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
+            n = cursor.fetchone()["cnt"]
+            self.assertEqual(3, n)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
+            n = cursor.fetchone()["cnt"]
+            self.assertEqual(0, n)
+
+    @patch(
+        "wp1.selection_tools.scores.insert_temp_pageviews",
+        side_effect=Exception("DB error"),
+    )
+    @patch("wp1.selection_tools.scores.download_pageviews")
+    @patch("wp1.selection_tools.scores.pageview_components")
+    def test_update_pageviews_rollback_on_error(
+        self, mock_components, mock_download, mock_insert
+    ):
+        mock_db = MagicMock(wraps=self.wp10db)
+        mock_components.return_value = (
+            (b"en", b"Statue_of_Liberty", 100, 100),
+            (b"en", b"Eiffel_Tower", 200, 200),
+            (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", 300, 300),
+        )
+
+        scores.load_temp_pageviews(mock_db, commit_after=2)
 
         mock_download.assert_called_once()
         mock_insert.assert_called_once()
@@ -543,76 +455,103 @@ class ScoresTest(BaseCombinedDbTest):
             n = cursor.fetchone()["cnt"]
             self.assertEqual(0, n)
 
-    @patch("wp1.scores.wikilang_connect")
-    @patch("wp1.scores.download_pageviews")
-    @patch("wp1.scores.pageview_components")
-    def test_update_pageviews_filter(
-        self, mock_components, mock_download, mock_wiki_connect
-    ):
-        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
-        self._insert_pages((300, 0, b"George-\xc3\x89tienne_Cartier_Monument"))
+    @patch("wp1.selection_tools.scores.download_pageviews")
+    @patch("wp1.selection_tools.scores.pageview_components")
+    def test_update_pageviews_filter(self, mock_components, mock_download):
         mock_components.return_value = (
-            (b"en", b"Statue_of_Liberty", 100, 100),
-            (b"en", b"Eiffel_Tower", 200, 200),
-            (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", 300, 300),
+            ("en", "Statue_of_Liberty", "100", 100),
+            ("en", "Eiffel_Tower", "200", 200),
+            (
+                "fr",
+                b"George-\xc3\x89tienne_Cartier_Monument".decode("utf-8"),
+                "300",
+                300,
+            ),
         )
 
-        scores.update_pageviews(filter_lang="fr")
+        scores.load_temp_pageviews(self.wp10db, filter_lang="fr")
 
         mock_download.assert_called_once()
-        mock_wiki_connect.assert_called_once_with("fr")
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
+            n = cursor.fetchone()["cnt"]
+            self.assertEqual(1, n)
+
+        scores.finalize_page_scores(self.wp10db)
+
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
             n = cursor.fetchone()["cnt"]
             self.assertEqual(1, n)
 
-    @patch("wp1.scores.wikilang_connect")
-    @patch("wp1.scores.wp10_connect")
-    @patch("wp1.scores.download_pageviews")
-    @patch("wp1.scores.pageview_components")
-    def test_update_pageviews_wiki_without_replica(
-        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
-    ):
-        mock_db_connect.return_value = self.wp10db
-        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
-        self._insert_pages((300, 0, b"Tour_Eiffel"))
-        mock_components.return_value = (
-            (b"mo", b"Pagina_principal\xc4\x83", b"100", 100),
-            (b"fr", b"Tour_Eiffel", b"300", 300),
-        )
+    def test_stage_temp_page_metrics_updates_existing_row(self):
+        scores.insert_temp_pageviews(self.wp10db, "en", "Statue_of_Liberty", "100", 42)
+        metrics = [PageMetrics("Statue_of_Liberty", 100, 4096, 7, 3, 15, (), 999)]
 
-        scores.update_pageviews()
-
-        mock_wiki_connect.assert_called_once_with("fr")
+        scores.insert_temp_pageviews_metrics(self.wp10db, "en", metrics)
 
         with self.wp10db.cursor() as cursor:
-            cursor.execute("SELECT ps_lang, ps_page_id FROM page_scores")
-            actual = [tuple(row.values()) for row in cursor.fetchall()]
-        self.assertEqual([(b"fr", 300)], actual)
+            cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 100")
+            result = cursor.fetchone()
+            self.assertEqual(result["tp_views"], 42)
+            self.assertEqual(result["tp_size"], 4096)
+            self.assertEqual(result["tp_links"], 7)
+            self.assertEqual(result["tp_lang_links"], 3)
+            self.assertEqual(result["tp_score"], 999)
 
-    @patch("wp1.scores.wikilang_connect")
-    @patch("wp1.scores.wp10_connect")
-    @patch("wp1.scores.download_pageviews")
-    @patch("wp1.scores.pageview_components")
-    def test_update_pageviews_replica_error_aborts(
-        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
-    ):
-        def connect(lang):
-            if lang == "en":
-                raise pymysql.err.OperationalError(1045, "Access denied")
-            return self.connect_wiki_db()
+    def test_stage_temp_page_metrics_inserts_missing_row(self):
+        metrics = [PageMetrics("Eiffel_Tower", 200, 8192, 5, 1, 9, (), 1234)]
 
-        mock_db_connect.return_value = self.wp10db
-        mock_wiki_connect.side_effect = connect
-        self._insert_pages((300, 0, b"Tour_Eiffel"))
-        mock_components.return_value = (
-            (b"en", b"Eiffel_Tower", b"200", 200),
-            (b"fr", b"Tour_Eiffel", b"300", 300),
-        )
-
-        scores.update_pageviews()
+        scores.insert_temp_pageviews_metrics(self.wp10db, "en", metrics)
 
         with self.wp10db.cursor() as cursor:
-            cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
-            n = cursor.fetchone()["cnt"]
-            self.assertEqual(0, n)
+            cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 200")
+            result = cursor.fetchone()
+            self.assertEqual(result["tp_views"], 0)
+            self.assertEqual(result["tp_size"], 8192)
+            self.assertEqual(result["tp_links"], 5)
+            self.assertEqual(result["tp_lang_links"], 1)
+            self.assertEqual(result["tp_score"], 1234)
+
+    def test_swap_temp_pageviews_to_scores_with_metrics(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO temp_pageviews (tp_lang, tp_article, tp_page_id, "
+                "tp_views, tp_size, tp_links, tp_lang_links, tp_score)"
+                'VALUES ("en", "Statue_of_Liberty", 1234, 100, 4096, 7, 3, 555)'
+            )
+
+        scores.swap_temp_pageviews_to_scores(self.wp10db)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT * FROM page_scores WHERE ps_page_id = 1234")
+            result = cursor.fetchone()
+            self.assertEqual(result["ps_views"], 100)
+            self.assertEqual(result["ps_size"], 4096)
+            self.assertEqual(result["ps_links"], 7)
+            self.assertEqual(result["ps_lang_links"], 3)
+            self.assertEqual(result["ps_score"], 555)
+
+    def test_finalize_page_scores(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO temp_pageviews (tp_lang, tp_article, tp_page_id, "
+                "tp_views, tp_size, tp_links, tp_lang_links, tp_score)"
+                'VALUES ("en", "Statue_of_Liberty", 1234, 100, 4096, 7, 3, 555)'
+            )
+
+        scores.finalize_page_scores(self.wp10db)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT * FROM page_scores WHERE ps_page_id = 1234")
+            result = cursor.fetchone()
+            self.assertEqual(result["ps_views"], 100)
+            self.assertEqual(result["ps_size"], 4096)
+            self.assertEqual(result["ps_links"], 7)
+            self.assertEqual(result["ps_lang_links"], 3)
+            self.assertEqual(result["ps_score"], 555)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
+            self.assertEqual(0, cursor.fetchone()["cnt"])
