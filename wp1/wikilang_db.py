@@ -6,12 +6,15 @@ if TYPE_CHECKING:
 from wp1.db import connect as db_connect
 
 
-def connect(lang, **overrides: object) -> "Connection[Cursor]":
-    # Database names use underscores where language codes have hyphens, and
-    # be-tarask is still named for the code it replaced.
+def db_lang_prefix(lang: str) -> str:
     prefix = lang.replace("-", "_")
     if prefix == "be_tarask":
-        prefix = "be_x_old"
+        return "be_x_old"
+    return prefix
+
+
+def connect(lang, **overrides: object) -> "Connection[Cursor]":
+    prefix = db_lang_prefix(lang)
     wiki = f"{prefix}wiki"
     db = f"{wiki}_p"
     host = f"{wiki}.analytics.db.svc.eqiad.wmflabs"
