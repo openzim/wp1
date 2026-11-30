@@ -353,3 +353,45 @@ describe('the new WikiProject query selection page', () => {
     cy.url().should('include', '/selections/user/new-id-5');
   });
 });
+
+describe('the new selection page with a suggested name', () => {
+  beforeEach(() => {
+    cy.intercept('v1/oauth/identify', { fixture: 'identity.json' }).as('login');
+    cy.intercept('v1/projects/Alien/table', {
+      fixture: 'project_table_alien.json',
+    }).as('table');
+  });
+
+  it('prefills the selection name from the name param', () => {
+    cy.visit(
+      '/#/selections/new?source=wikiproject_query&wikiproject=Alien' +
+        '&quality=B-Class&name=Alien%20B-Class'
+    );
+    cy.wait('@login');
+    cy.get('#name-input').should('have.value', 'Alien B-Class');
+  });
+
+  it('lets the user replace the suggested name', () => {
+    cy.intercept('POST', 'v1/builders/', (req) => {
+      expect(req.body.name).to.equal('My Alien list');
+      req.reply({
+        statusCode: 200,
+        body: { success: true, id: 'new-id-6', items: {} },
+      });
+    }).as('save');
+    cy.visit(
+      '/#/selections/new?source=wikiproject_query&wikiproject=Alien' +
+        '&quality=B-Class&name=Alien%20B-Class'
+    );
+    cy.wait('@login');
+    cy.get('#name-input').clear().type('My Alien list');
+    cy.get('#saveListButton').click();
+    cy.wait('@save');
+  });
+
+  it('leaves the name empty without the name param', () => {
+    cy.visit('/#/selections/new?source=simple');
+    cy.wait('@login');
+    cy.get('#name-input').should('have.value', '');
+  });
+});
