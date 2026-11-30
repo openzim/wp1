@@ -1214,6 +1214,66 @@ class BuildersTest(BaseWebTestcase):
 
     @patch("wp1.zimfarm.request_zimfarm_task")
     @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
+    def test_create_zim_file_for_builder_scheduled_repetitions_invalid_values(
+        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
+    ):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self._insert_zim_schedule(builder_id=b"1a-2b-3c-4d")
+
+        patched_request_zimfarm_task.return_value = "1234-a"
+        patched_create_zimfarm_schedule.return_value = ZimSchedule(
+            s_id=b"schedule_123",
+            s_builder_id=b"1a-2b-3c-4d",
+            s_rq_job_id=b"rq_job_id_123",
+            s_last_updated_at=b"20240101000000",
+            s_remaining_generations=None,
+            s_email_confirmation_token=None,
+        )
+
+        invalid = [
+            {"repetition_period_in_months": 0, "number_of_repetitions": 3},
+            {"repetition_period_in_months": -1, "number_of_repetitions": 3},
+            {"repetition_period_in_months": "6", "number_of_repetitions": 3},
+            {"repetition_period_in_months": 1.5, "number_of_repetitions": 3},
+            {"repetition_period_in_months": True, "number_of_repetitions": 3},
+            {"repetition_period_in_months": None, "number_of_repetitions": 3},
+            {"repetition_period_in_months": 6, "number_of_repetitions": 0},
+            {"repetition_period_in_months": 6, "number_of_repetitions": -2},
+            {"repetition_period_in_months": 6, "number_of_repetitions": "3"},
+            {
+                "repetition_period_in_months": 6,
+                "number_of_repetitions": 3,
+                "email": 12345,
+            },
+        ]
+
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            for scheduled_repetitions in invalid:
+                with self.subTest(scheduled_repetitions=scheduled_repetitions):
+                    rv = client.post(
+                        "/v1/builders/%s/zim" % builder_id,
+                        json={
+                            "title": "Test title",
+                            "description": "Test description",
+                            "scheduled_repetitions": scheduled_repetitions,
+                        },
+                    )
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+                    self.assertIn(
+                        "Invalid or missing fields in scheduled_repetitions",
+                        rv.data.decode("utf-8"),
+                    )
+
+        # Nothing was sent to the Zimfarm for any of the rejected requests.
+        patched_create_zimfarm_schedule.assert_not_called()
+        patched_request_zimfarm_task.assert_not_called()
+
+    @patch("wp1.zimfarm.request_zimfarm_task")
+    @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
     def test_create_zim_file_for_builder_scheduled_repetitions_not_dict(
         self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
     ):
