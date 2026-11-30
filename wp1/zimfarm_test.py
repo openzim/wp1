@@ -240,6 +240,33 @@ class ZimFarmTest(BaseWpOneDbTest):
                 None, self.selection, "Tile", "Desc", "Long Desc"
             )
 
+    def test_task_page_url_without_ui_url(self):
+        self.assertEqual(
+            "https://fake.farm/v2/tasks/task-id-1234",
+            zimfarm.task_page_url("task-id-1234"),
+        )
+
+    @override_settings(ZIMFARM_UI_URL="https://farm.example.org")
+    def test_task_page_url_with_ui_url(self):
+        self.assertEqual(
+            "https://farm.example.org/pipeline/task-id-1234",
+            zimfarm.task_page_url("task-id-1234"),
+        )
+
+    @override_settings(ZIMFARM_UI_URL="https://farm.example.org/")
+    def test_task_page_url_with_ui_url_trailing_slash(self):
+        self.assertEqual(
+            "https://farm.example.org/pipeline/task-id-1234",
+            zimfarm.task_page_url("task-id-1234"),
+        )
+
+    @override_settings(ZIMFARM_UI_URL="")
+    def test_task_page_url_with_empty_ui_url(self):
+        self.assertEqual(
+            "https://fake.farm/v2/tasks/task-id-1234",
+            zimfarm.task_page_url("task-id-1234"),
+        )
+
     @override_settings(
         ZIMFARM_AUTH_MODE="oauth",
         ZIMFARM_OAUTH_CLIENT_ID="test_client_id",
