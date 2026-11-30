@@ -56,3 +56,57 @@ class TestApiProject(unittest.TestCase):
 
         actual = api_project.get_extra_assessments(b"Catholicism")
         self.assertEqual(expected, actual)
+
+    @patch("wp1.logic.api.project.api")
+    def test_get_extra_assessments_canonical_template_name(self, patched_api):
+        expected = {
+            "extra": {
+                "Foo": {
+                    "title": "Foo Bar Baz",
+                    "category": "Foo",
+                    "ranking": "300",
+                    "type": "quality",
+                },
+            },
+            "homepage": "Wikipedia:WikiProject Catholicism",
+        }
+        page = MagicMock()
+        page.text.return_value = self.page_text_extra.replace(
+            "ReleaseVersionParameters", "Release version parameters"
+        )
+        patched_api.get_page.return_value = page
+
+        actual = api_project.get_extra_assessments(b"Catholicism")
+        self.assertEqual(expected, actual)
+
+    @patch("wp1.logic.api.project.api")
+    def test_get_extra_assessments_template_name_variants(self, patched_api):
+        expected = {"extra": {}, "homepage": "Wikipedia:WikiProject Catholicism"}
+        variants = (
+            "Release_version_parameters",
+            "release version parameters",
+            "Template:Release version parameters",
+            "template:ReleaseVersionParameters",
+            "Release  version parameters",
+        )
+        for name in variants:
+            with self.subTest(name=name):
+                page = MagicMock()
+                page.text.return_value = self.page_text.replace(
+                    "ReleaseVersionParameters", name
+                )
+                patched_api.get_page.return_value = page
+
+                actual = api_project.get_extra_assessments(b"Catholicism")
+                self.assertEqual(expected, actual)
+
+    @patch("wp1.logic.api.project.api")
+    def test_get_extra_assessments_unrelated_template(self, patched_api):
+        page = MagicMock()
+        page.text.return_value = self.page_text.replace(
+            "ReleaseVersionParameters", "Release version parameters extra"
+        )
+        patched_api.get_page.return_value = page
+
+        actual = api_project.get_extra_assessments(b"Catholicism")
+        self.assertEqual({"extra": {}}, actual)
