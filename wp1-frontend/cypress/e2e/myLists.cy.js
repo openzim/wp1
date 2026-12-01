@@ -347,6 +347,74 @@ describe('the selections page', () => {
     });
   });
 
+  describe('while a selection is processing', () => {
+    let listRequests;
+
+    beforeEach(() => {
+      listRequests = 0;
+      cy.intercept('v1/oauth/identify', { fixture: 'identity.json' }).as(
+        'login'
+      );
+      stubDetailFor(1, 'simple_builder.json');
+      cy.clock();
+    });
+
+    it('checks back after 1s, then backs off', () => {
+      // list_data.json has an "updated list" row that is still processing.
+      // Each response renames "simple list" to "simple list #<n>", so the
+      // test can wait until the page has handled response n (and so
+      // scheduled its next check) before moving the clock.
+      cy.fixture('list_data.json').then((data) => {
+        cy.intercept('v1/selection/lists', (req) => {
+          listRequests += 1;
+          const body = JSON.parse(JSON.stringify(data));
+          body.builders.find((b) => b.name === 'simple list').name =
+            'simple list #' + listRequests;
+          req.reply({ body });
+        }).as('list');
+      });
+      const handled = (n) => cy.contains('.wp1r-railrow', 'simple list #' + n);
+
+      cy.visit('/#/selections/user');
+      handled(1);
+
+      cy.tick(999).then(() => expect(listRequests).to.equal(1));
+      cy.tick(1);
+      handled(2);
+
+      cy.tick(1999).then(() => expect(listRequests).to.equal(2));
+      cy.tick(1);
+      handled(3);
+
+      cy.tick(3999).then(() => expect(listRequests).to.equal(3));
+      cy.tick(1);
+      handled(4);
+    });
+
+    it('shows the finished selection within a second', () => {
+      cy.fixture('list_data.json').then((data) => {
+        const done = JSON.parse(JSON.stringify(data));
+        const row = done.builders.find((b) => b.name === 'updated list');
+        row.s_status = 'OK';
+        row.s_url = 'https://example.com/updated.tsv';
+        row.s_updated_at = row.updated_at;
+        cy.intercept('v1/selection/lists', (req) => {
+          listRequests += 1;
+          req.reply({ body: listRequests === 1 ? data : done });
+        }).as('list');
+      });
+      cy.visit('/#/selections/user');
+      cy.wait('@list');
+      cy.contains('.wp1r-railrow', 'updated list').contains('Processing');
+
+      cy.tick(1000);
+      cy.wait('@list');
+      cy.contains('.wp1r-railrow', 'updated list')
+        .contains('Processing')
+        .should('not.exist');
+    });
+  });
+
   describe('when the user is not logged in', () => {
     it('shows the signed-out explanation with sign in', () => {
       cy.visit('/#/selections/user');
