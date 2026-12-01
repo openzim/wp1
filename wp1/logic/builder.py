@@ -58,13 +58,13 @@ META_BUILDER_MODELS = {"wp1.selection.models.combinator"}
 REFERENCE_FAILURE_INFO = {
     "FAILED": {
         "code": "REFERENCED_SELECTION_FAILED",
-        "reason": "latest selection failed",
-        "action": "Open this list, fix the failed selection, then update this Combinator.",
+        "reason": "failed to build",
+        "action": "Open this selection and fix it, then save this combinator again.",
     },
     "CAN_RETRY": {
         "code": "REFERENCED_SELECTION_RETRYABLE_FAILURE",
-        "reason": "latest selection failed but can be retried",
-        "action": "Open this list and retry it, then retry this Combinator.",
+        "reason": "failed to build, but can be retried",
+        "action": "Open this selection and retry it, then retry this combinator.",
     },
 }
 
@@ -1031,7 +1031,7 @@ def failed_reference_errors(
                 "builder_id": reference_id,
                 "builder_name": label,
                 "builder_model": logic_util.as_text(row["b_model"]),
-                "message": f"Referenced builder {label} {info['reason']}",
+                "message": f"{label} {info['reason']}",
                 "status": status,
                 **info,
             }
