@@ -91,12 +91,17 @@ export default {
         );
       });
     },
-    focusList: function () {
+    focusList: async function () {
       if (!this.results.length) {
         this.results = this.projects;
       }
       this.isOpen = true;
-      this.$refs.list.children[0].focus();
+      // The result items only exist after Vue re-renders the list.
+      await this.$nextTick();
+      const first = this.$refs.list.children[0];
+      if (first) {
+        first.focus();
+      }
     },
     focusNext: function (event) {
       var nodes = Array.prototype.slice.call(this.$refs.list.children);
@@ -105,7 +110,7 @@ export default {
         this.$refs.list.children[currentIndex + 1].focus();
       }
     },
-    focusPrev: function () {
+    focusPrev: function (event) {
       var nodes = Array.prototype.slice.call(this.$refs.list.children);
       var currentIndex = nodes.indexOf(event.target);
       if (currentIndex > 0) {
