@@ -134,7 +134,13 @@ def pageview_components():
             # Skip pages that don't have a title
             continue
 
-        lang = parts[0].split(b".")[0]
+        # The wiki code is <lang>.<project>. Sister projects (wiktionary,
+        # wikibooks, etc) share the language code and reuse the same page ids,
+        # so only Wikipedia rows are counted.
+        lang, _, project = parts[0].partition(b".")
+        if project != b"wikipedia":
+            continue
+
         name = parts[1]
         page_id = parts[2]
         try:

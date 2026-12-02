@@ -61,8 +61,17 @@ af.wikipedia 1711 752 desktop 1 K1
 af.wikipedia 1712 753 mobile-web 2 O2
 af.wikipedia 1712 753 desktop 20 E12J7U1"""
 
+pageview_sister_projects_text = b"""af.wikibooks Tuisblad 1 desktop 7 A7
+af.wikipedia Appel 1402 desktop 2 B2
+af.wikipedia Tuisblad 1 desktop 4 F1
+af.wikipedia Tuisblad 1 mobile-web 3 O2T1
+af.wikiquote Tuisblad 1 desktop 9 A9
+af.wiktionary appel 1402 mobile-web 5 C5
+commons.wikimedia Main_Page 1 desktop 8 A8"""
+
 pageview_bz2 = bz2.compress(pageview_text)
 pageview_error_bz2 = bz2.compress(pageview_error_text)
+pageview_sister_projects_bz2 = bz2.compress(pageview_sister_projects_text)
 
 
 class ScoresTest(BaseWpOneDbTest):
@@ -255,6 +264,21 @@ class ScoresTest(BaseWpOneDbTest):
             (b"af", b"\xc3\xa9\xc3\xa1\xc3\xb8", b"3774", 3),
             (b"af", b"1711", b"752", 5),
             (b"af", b"1712", b"753", 22),
+        ]
+
+        actual = list(scores.pageview_components())
+
+        self.assertEqual(expected, actual)
+
+    @patch(
+        "builtins.open",
+        new_callable=mock_open,
+        read_data=pageview_sister_projects_bz2,
+    )
+    def test_pageview_components_only_wikipedia(self, mock_file_open):
+        expected = [
+            (b"af", b"Appel", b"1402", 2),
+            (b"af", b"Tuisblad", b"1", 7),
         ]
 
         actual = list(scores.pageview_components())
