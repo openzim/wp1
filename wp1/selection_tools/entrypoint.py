@@ -229,8 +229,10 @@ def fetch_page_metrics_from_db(
     into a single metric row per page. The temp tables are 1:1 on the page, so
     only the ratings need aggregating.
     """
+    # Ratings are joined with tabs: project names can contain commas.
     ratings_select = (
-        "GROUP_CONCAT(CONCAT(r.r_project, '=', r.r_quality, ':', r.r_importance))"
+        "GROUP_CONCAT(CONCAT(r.r_project, '=', r.r_quality, ':', r.r_importance)"
+        " SEPARATOR '\t')"
         if with_ratings
         else "NULL"
     )
@@ -265,7 +267,7 @@ def fetch_page_metrics_from_db(
                 page_id, article, size, links, langlinks, views, ratings = decode_row(
                     row
                 )
-                rating_list = tuple(ratings.split(",")) if ratings else ()
+                rating_list = tuple(ratings.split("\t")) if ratings else ()
                 yield PageMetrics(
                     article, page_id, size, links, langlinks, views, rating_list
                 )
@@ -276,9 +278,12 @@ def fetch_page_scores_and_ratings_from_db(
     lang_code: str,
 ) -> Generator[PageScoreWithRatings, None, None]:
     """Fetch page scores with ratings from database"""
+    # Ratings are joined with tabs: project names can contain commas.
     stmt = """
     SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
-           GROUP_CONCAT(CONCAT(r_project, '=', r_quality, ':', r_importance)) as ratings_str
+           GROUP_CONCAT(
+               CONCAT(r_project, '=', r_quality, ':', r_importance) SEPARATOR '\t'
+           ) as ratings_str
     FROM page_scores
     LEFT JOIN ratings ON ps_article = r_article
     WHERE ps_lang = %s
@@ -294,7 +299,7 @@ def fetch_page_scores_and_ratings_from_db(
             for row in rows_batch:
                 fields = decode_row(row)
                 article, page_id, size, links, langlinks, views, ratings = fields
-                rating_list = tuple(ratings.split(",")) if ratings else ()
+                rating_list = tuple(ratings.split("\t")) if ratings else ()
                 yield PageScoreWithRatings(
                     article, page_id, size, links, langlinks, views, rating_list
                 )
