@@ -446,8 +446,9 @@ class Settings:
         os.path.join(tempfile.gettempdir(), "pageviews"),
         section="File paths",
         help=(
-            "Path where the pageviews.bz2 file (~3GB) will be downloaded and "
-            "cached.\nThis file is used to calculate article view statistics."
+            "Directory where the monthly pageviews dump (3-6 GB) is downloaded, "
+            "cached and\nsplit into one file per Wikipedia (about as much again). "
+            "It is used to\ncalculate article view statistics."
         ),
     )
 

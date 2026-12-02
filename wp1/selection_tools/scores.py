@@ -1,10 +1,12 @@
+import gzip
 import itertools
 import pathlib
 import re
+import shutil
 import math
 from collections import Counter
 from collections.abc import Generator, Iterable
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 from wp1.selection_tools.models import (
     PageLangLinkCount,
@@ -30,7 +32,7 @@ from wp1.constants import WP1_USER_AGENT
 from wp1.config import get_settings
 from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.time import get_current_datetime
-from wp1.wikilang_db import connect as wikilang_connect, wikipedia_langs
+from wp1.wikilang_db import connect as wikilang_connect
 
 from typing import TYPE_CHECKING
 
@@ -212,13 +214,9 @@ def get_wiki_languages_exceeding_count(count: int) -> list[WikiLang]:
     )
 
 
-def get_pageview_url(prev: bool = False) -> str:
-    weeks = 4
-    if prev:
-        weeks = 8
-
+def get_pageview_url() -> str:
     now = get_current_datetime()
-    dt = datetime(now.year, now.month, 1) - timedelta(weeks=weeks)
+    dt = datetime(now.year, now.month, 1) - timedelta(weeks=4)
     return dt.strftime(
         "https://dumps.wikimedia.org/other/pageview_complete/monthly/"
         "%Y/%Y-%m/pageviews-%Y%m-user.bz2"
@@ -231,22 +229,17 @@ def get_pageview_file_path(filename: str) -> pathlib.Path:
     return path / filename
 
 
-def get_prev_file_path() -> pathlib.Path:
-    prev_filename = get_pageview_url(prev=True).split("/")[-1]
-    return get_pageview_file_path(prev_filename)
-
-
 def get_cur_file_path() -> pathlib.Path:
     cur_filename = get_pageview_url().split("/")[-1]
     return get_pageview_file_path(cur_filename)
 
 
-def download_pageviews() -> None:
-    # Clean up file from last month
-    prev_filepath = get_prev_file_path()
-    if prev_filepath.exists():
-        prev_filepath.unlink()
+def get_split_dir_path() -> pathlib.Path:
+    """Directory holding the current dump as one file per Wikipedia."""
+    return get_cur_file_path().with_suffix("")
 
+
+def download_pageviews() -> None:
     cur_filepath = get_cur_file_path()
     if cur_filepath.exists():
         # File already downloaded
@@ -255,18 +248,22 @@ def download_pageviews() -> None:
 
     logger.info(f"Downloading pageviews file to {cur_filepath}")
 
+    # The file only gets its name once it is complete, so what a killed
+    # download leaves behind is never taken for the dump.
+    part_filepath = cur_filepath.with_name(cur_filepath.name + ".part")
     with requests.get(get_pageview_url(), stream=True, timeout=60) as r:
         r.raise_for_status()
         try:
-            with open(cur_filepath, "wb") as f:
+            with open(part_filepath, "wb") as f:
                 # Read data in 8 MB chunks
                 for chunk in r.iter_content(chunk_size=8 * 1024 * 1024):
                     f.write(chunk)
         except Exception as e:
             logger.exception("Error downloading pageviews")
-            cur_filepath.unlink()
+            part_filepath.unlink()
             raise Wp1ScoreProcessingError("Error downloading pageviews") from e
 
+    part_filepath.rename(cur_filepath)
     logger.info(f"Downloaded pageviews file to {cur_filepath}")
 
 
@@ -282,17 +279,21 @@ def raw_pageviews(
                 chunk = f.read(1024 * 1024)
                 if not chunk:
                     break
-                data = decompressor.decompress(chunk)
-                lines = [line for line in data.split(b"\n") if line]
-                if not lines:
-                    continue
+                try:
+                    data = trailing + decompressor.decompress(chunk)
+                except (OSError, EOFError) as e:
+                    raise Wp1ScoreProcessingError(
+                        f"Pageviews file {fp} is corrupt"
+                    ) from e
 
-                # Reunite incomplete lines
-                yield trailing + lines[0]
-                yield from lines[1:-1]
-                trailing = lines[-1]
+                # The last piece is the start of a line that continues in the
+                # next chunk, or empty when the chunk ends on a line break.
+                *lines, trailing = data.split(b"\n")
+                yield from lines
 
-            # Nothing left, yield the last line
+        if not decompressor.eof:
+            raise Wp1ScoreProcessingError(f"Pageviews file {fp} is truncated")
+        if trailing:
             yield trailing
 
     if decode:
@@ -302,10 +303,75 @@ def raw_pageviews(
         yield from as_bytes()
 
 
-def pageview_components(fp: pathlib.Path) -> Generator[Pageview, None, None]:
+# Wiki codes become file names, so only plain ones are accepted.
+WIKIPEDIA_CODE_RE = re.compile(rb"([a-z0-9-]+)\.wikipedia")
+
+
+def split_pageviews(dump: pathlib.Path, split_dir: pathlib.Path) -> None:
+    """Write the dump's Wikipedia rows to split_dir, one gzip file per language."""
+    logger.info(f"Splitting pageviews file into {split_dir}")
+
+    # The directory only gets its name once the split is complete.
+    part_dir = split_dir.with_name(split_dir.name + ".part")
+    part_dir.mkdir()
+    for code, lines in itertools.groupby(
+        raw_pageviews(dump), key=lambda line: line.partition(b" ")[0]
+    ):
+        match = WIKIPEDIA_CODE_RE.fullmatch(code)
+        if match is None:
+            continue
+
+        # Appending keeps every row even if the rows of a wiki are not
+        # contiguous in the dump.
+        lang_path = part_dir / f"{match[1].decode('utf-8')}.gz"
+        with gzip.open(lang_path, "ab", compresslevel=1) as f:
+            for batch in itertools.batched(lines, 10000):
+                f.write(b"\n".join(batch) + b"\n")
+
+    part_dir.rename(split_dir)
+    logger.info(f"Split pageviews file into {split_dir}")
+
+
+def remove_other_months_pageviews() -> None:
+    """Remove the dumps, splits and partial files that are not this month's."""
+    keep = {get_cur_file_path().name, get_split_dir_path().name}
+    for path in get_cur_file_path().parent.glob("pageviews-*-user*"):
+        if path.name in keep:
+            continue
+
+        logger.info(f"Removing {path}")
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
+def prepare_pageviews() -> pathlib.Path:
+    """Download this month's pageview dump and split it by Wikipedia, once.
+
+    Returns the directory holding one gzip file of dump rows per language.
+    """
+    split_dir = get_split_dir_path()
+    if split_dir.exists():
+        return split_dir
+
+    download_pageviews()
+    # Only now is it known that this month's dump exists.
+    remove_other_months_pageviews()
+
+    dump = get_cur_file_path()
+    try:
+        split_pageviews(dump, split_dir)
+    except Wp1ScoreProcessingError:
+        # The dump is truncated or corrupt, so the next run downloads it again.
+        dump.unlink()
+        raise
+    return split_dir
+
+
+def pageview_components(lines: Iterable[bytes]) -> Generator[Pageview, None, None]:
     tally = None
-    for line in raw_pageviews(fp):
-        line = cast(bytes, line)
+    for line in lines:
         parts = line.split(b" ")
         if len(parts) != 6 or parts[2] == b"null":
             # Skip pages that don't have a pageid
@@ -708,41 +774,23 @@ def finalize_page_scores(wp10db: "Connection[Cursor]", lang: str):
 
 def load_temp_pageviews(
     wp10db: "Connection[Cursor]",
-    filter_lang: str | None = None,
+    lang: str,
     commit_after: int = 50000,
 ):
-    """Download the pageview dump and stage the views in temp_pageviews"""
-    download_pageviews()
-
-    if filter_lang is None:
-        logger.info("Updating all pageviews")
-    else:
-        logger.info("Updating pageviews for %s", filter_lang)
+    """Stage the views of one Wikipedia in temp_pageviews"""
+    logger.info("Updating pageviews for %s", lang)
 
     try:
+        split_dir = prepare_pageviews()
         truncate_temp_pageviews(wp10db)
-        replicas = wikipedia_langs()
-        # The rows of one wiki are contiguous in the dump.
-        for lang, rows in itertools.groupby(
-            pageview_components(get_cur_file_path()), key=lambda r: r.lang
-        ):
-            if filter_lang is not None and lang != filter_lang:
-                logger.debug(f"Skpping insert for lang {lang}")
-                continue
-
-            if lang not in replicas:
-                logger.warning("No replica for %s, skipping its pageviews", lang)
-                continue
-
-            wikidb = wikilang_connect(lang)
-            try:
-                for batch in itertools.batched(rows, commit_after):
+        wikidb = wikilang_connect(lang)
+        try:
+            with gzip.open(split_dir / f"{lang}.gz", "rb") as f:
+                for batch in itertools.batched(pageview_components(f), commit_after):
                     stage_pageviews(wp10db, wikidb, lang, batch)
                     logger.debug("Committing in temp db")
                     wp10db.commit()
-            finally:
-                wikidb.close()
+        finally:
+            wikidb.close()
     except Exception as e:
-        wp10db.rollback()
-        truncate_temp_pageviews(wp10db)
-        logger.error("Transaction failed: %s", e)
+        raise Wp1ScoreProcessingError(f"Could not load pageviews for {lang}") from e

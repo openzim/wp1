@@ -1,4 +1,5 @@
 from typing import TYPE_CHECKING, Any
+import sys
 import time
 from collections.abc import Generator
 from wp1 import app_logging
@@ -18,6 +19,7 @@ from wp1.selection_tools.scores import (
     insert_temp_pagesize,
     insert_temp_redirects,
     load_temp_pageviews,
+    prepare_pageviews,
     resolve_temp_redirects,
     truncate_temp_pagelanglinks,
     truncate_temp_pagelinks,
@@ -703,8 +705,15 @@ def build_all_selections(
     min_article_count: int = 0,
     offset: str | None = None,
     data_dir: pathlib.Path = DATA_DIR,
-):
-    """Build selections for every Wikipedia above ``min_article_count``."""
+) -> list[str]:
+    """Build selections for every Wikipedia above ``min_article_count``.
+
+    Returns the codes of the languages that could not be built.
+    """
+    # Every build needs the pageview dump, so a run without it ends here.
+    prepare_pageviews()
+
+    failed: list[str] = []
     for lang in get_wiki_languages_exceeding_count(min_article_count):
         if offset is not None:
             if lang.code == offset:
@@ -721,8 +730,14 @@ def build_all_selections(
                 time.sleep(1)
             else:
                 break
+        else:
+            failed.append(lang.code)
 
-    logger.info("All selections have been built successfully")
+    if failed:
+        logger.error("Selections could not be built for: %s", ", ".join(failed))
+    else:
+        logger.info("All selections have been built successfully")
+    return failed
 
 
 def main():
@@ -779,7 +794,8 @@ def main():
     if args.command == "build":
         build_selections(args.lang, args.data_dir)
     elif args.command == "build-all":
-        build_all_selections(args.min_articles, args.offset, args.data_dir)
+        if build_all_selections(args.min_articles, args.offset, args.data_dir):
+            sys.exit(1)
     elif args.command == "list":
         for wiki_lang in get_wiki_languages_exceeding_count(args.min_articles):
             print(f"{wiki_lang.code} {wiki_lang.total}")

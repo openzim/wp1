@@ -1,6 +1,10 @@
+import unittest
+from unittest.mock import patch
+
 from wp1.base_db_test import BaseWpOneDbTest
+from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
-from wp1.selection_tools.models import ArticleRating
+from wp1.selection_tools.models import ArticleRating, WikiLang
 
 RATINGS = [
     ("Germany", "C-Class", "Mid-Class"),
@@ -73,3 +77,63 @@ class EntrypointTest(BaseWpOneDbTest):
 
         self.assertEqual(1, len(actual))
         self.assertEqual(EXPECTED_RATINGS, sorted(actual[0].ratings))
+
+
+LANGS = [WikiLang("English", "en", 7000000), WikiLang("French", "fr", 2700000)]
+
+
+@patch("wp1.selection_tools.entrypoint.time.sleep")
+@patch(
+    "wp1.selection_tools.entrypoint.get_wiki_languages_exceeding_count",
+    return_value=LANGS,
+)
+@patch("wp1.selection_tools.entrypoint.build_selections")
+@patch("wp1.selection_tools.entrypoint.prepare_pageviews")
+class BuildAllSelectionsTest(unittest.TestCase):
+    def test_dump_unavailable(self, mock_prepare, mock_build, mock_langs, mock_sleep):
+        mock_prepare.side_effect = Wp1ScoreProcessingError("truncated")
+
+        with self.assertRaises(Wp1ScoreProcessingError):
+            entrypoint.build_all_selections()
+
+        mock_build.assert_not_called()
+
+    def test_failed_language(self, mock_prepare, mock_build, mock_langs, mock_sleep):
+        def build(lang, data_dir):
+            if lang == "en":
+                raise Exception("boom")
+
+        mock_build.side_effect = build
+
+        with self.assertLogs(entrypoint.logger, level="INFO") as logs:
+            failed = entrypoint.build_all_selections()
+
+        self.assertEqual(["en"], failed)
+        # English gets its four attempts and French is still built.
+        self.assertEqual(
+            ["en", "en", "en", "en", "fr"],
+            [call.args[0] for call in mock_build.call_args_list],
+        )
+        self.assertEqual([], [line for line in logs.output if "successfully" in line])
+
+    def test_failed_attempt_then_built(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        mock_build.side_effect = [Exception("boom"), None, None]
+
+        failed = entrypoint.build_all_selections()
+
+        self.assertEqual([], failed)
+        self.assertEqual(
+            ["en", "en", "fr"], [call.args[0] for call in mock_build.call_args_list]
+        )
+
+
+class MainTest(unittest.TestCase):
+    @patch("sys.argv", ["entrypoint", "build-all"])
+    @patch("wp1.selection_tools.entrypoint.build_all_selections", return_value=["fr"])
+    def test_build_all_exit_code_when_a_language_failed(self, mock_build_all):
+        with self.assertRaises(SystemExit) as cm:
+            entrypoint.main()
+
+        self.assertEqual(1, cm.exception.code)
