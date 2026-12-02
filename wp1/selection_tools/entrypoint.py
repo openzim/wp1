@@ -97,7 +97,8 @@ def fetch_ratings_from_db(
         cursor.execute(
             "SELECT DISTINCT r_importance FROM ratings where r_importance IS NOT NULL"
         )
-        importances = [importance for (importance,) in cursor.fetchall()]
+        # Rows are dicts, so the importance is taken from the decoded row.
+        importances = [decode_row(row)[0] for row in cursor.fetchall()]
         for importance in importances:
             logger.info(f"Gathering ratings with importance {importance}...")
             cursor.execute(stmt + " WHERE r_importance = %s", (importance,))
