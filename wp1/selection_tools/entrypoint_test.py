@@ -78,6 +78,42 @@ class EntrypointTest(BaseWpOneDbTest):
         self.assertEqual(1, len(actual))
         self.assertEqual(EXPECTED_RATINGS, sorted(actual[0].ratings))
 
+    def test_fetch_page_scores_and_ratings_orders_ratings(self):
+        ratings = [
+            ("Zoology", 0, "B-Class", "Mid-Class"),
+            ("Germany", 14, "Category-Class", "NA-Class"),
+            ("Military_history", 0, "B-Class", "Top-Class"),
+            ("Germany", 0, "C-Class", "Mid-Class"),
+            ("Armour", 0, "Start-Class", "Low-Class"),
+        ]
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO ratings"
+                " (r_article, r_project, r_namespace, r_quality, r_importance)"
+                ' VALUES ("Tank", %s, %s, %s, %s)',
+                ratings,
+            )
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_score)"
+                ' VALUES ("en", 1, "Tank", 500)'
+            )
+
+        actual = list(
+            entrypoint.fetch_page_scores_and_ratings_from_db(self.wp10db, "en")
+        )
+
+        # By project, then by namespace.
+        self.assertEqual(
+            (
+                "Armour=Start-Class:Low-Class",
+                "Germany=C-Class:Mid-Class",
+                "Germany=Category-Class:NA-Class",
+                "Military_history=B-Class:Top-Class",
+                "Zoology=B-Class:Mid-Class",
+            ),
+            actual[0].ratings,
+        )
+
 
 LANGS = [WikiLang("English", "en", 7000000), WikiLang("French", "fr", 2700000)]
 

@@ -285,7 +285,8 @@ def fetch_page_scores_and_ratings_from_db(
     stmt = """
     SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
            GROUP_CONCAT(
-               CONCAT(r_project, '=', r_quality, ':', r_importance) SEPARATOR '\t'
+               CONCAT(r_project, '=', r_quality, ':', r_importance)
+               ORDER BY r_project, r_namespace SEPARATOR '\t'
            ) as ratings_str
     FROM page_scores
     LEFT JOIN ratings ON ps_article = r_article
