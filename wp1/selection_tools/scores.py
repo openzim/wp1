@@ -251,7 +251,12 @@ def download_pageviews() -> None:
     # The file only gets its name once it is complete, so what a killed
     # download leaves behind is never taken for the dump.
     part_filepath = cur_filepath.with_name(cur_filepath.name + ".part")
-    with requests.get(get_pageview_url(), stream=True, timeout=60) as r:
+    with requests.get(
+        get_pageview_url(),
+        headers={"User-Agent": WP1_USER_AGENT},
+        stream=True,
+        timeout=60,
+    ) as r:
         r.raise_for_status()
         try:
             with open(part_filepath, "wb") as f:
