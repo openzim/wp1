@@ -1,8 +1,9 @@
 import csv
+import itertools
 import logging
 import os.path
 from bz2 import BZ2Decompressor
-from collections import namedtuple
+from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
@@ -13,6 +14,7 @@ from wp1.constants import WP1_USER_AGENT
 from wp1.config import get_settings
 from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.time import get_current_datetime
+from wp1.wikilang_db import connect as wikilang_connect, wikipedia_langs
 from wp1.wp10_db import connect as wp10_connect
 
 PageviewRecord = namedtuple("PageviewRecord", ["lang", "name", "page_id", "views"])
@@ -134,7 +136,13 @@ def pageview_components():
             # Skip pages that don't have a title
             continue
 
-        lang = parts[0].split(b".")[0]
+        # The wiki code is <lang>.<project>. Sister projects (wiktionary,
+        # wikibooks, etc) share the language code and reuse the same page ids,
+        # so only Wikipedia rows are counted.
+        lang, _, project = parts[0].partition(b".")
+        if project != b"wikipedia":
+            continue
+
         name = parts[1]
         page_id = parts[2]
         try:
@@ -174,15 +182,39 @@ def reset_missing_articles_pageviews(wp10db):
     wp10db.commit()
 
 
-def insert_temp_pageviews(wp10db, lang, article, page_id, views):
-    with wp10db.cursor() as cursor:
+def page_titles(wikidb, page_ids):
+    """Titles of the pages in page_ids that are in namespace 0, by page id."""
+    with wikidb.cursor() as cursor:
         cursor.execute(
-            """INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)
-              VALUES (%(lang)s, %(page_id)s, %(article)s, %(views)s)
-              ON DUPLICATE KEY UPDATE tp_views = %(views)s
-          """,
-            {"lang": lang, "page_id": page_id, "article": article, "views": views},
+            """SELECT page_id, page_title FROM page
+               WHERE page_namespace = 0 AND page_id IN %(page_ids)s""",
+            {"page_ids": page_ids},
         )
+        return {row["page_id"]: row["page_title"] for row in cursor.fetchall()}
+
+
+def insert_temp_pageviews(wp10db, lang, rows):
+    # The rows of a page can be spread over several batches, so the views of a
+    # row that already exists are added to, not replaced.
+    with wp10db.cursor() as cursor:
+        cursor.executemany(
+            """INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)
+              VALUES (%s, %s, %s, %s)
+              ON DUPLICATE KEY UPDATE tp_views = tp_views + VALUES(tp_views)""",
+            [(lang, page_id, article, views) for page_id, article, views in rows],
+        )
+
+
+def stage_pageviews(wp10db, wikidb, lang, batch):
+    # The dump has one row per title a page was requested under (redirects,
+    # case variants, old names), all with the page's id. The page's title, and
+    # whether it is in namespace 0, comes from the wiki itself.
+    views = Counter()
+    for _, _, page_id, n in batch:
+        views[int(page_id)] += n
+    titles = page_titles(wikidb, list(views))
+    rows = [(page_id, title, views[page_id]) for page_id, title in titles.items()]
+    insert_temp_pageviews(wp10db, lang, rows)
 
 
 def swap_temp_pageviews_to_scores(wp10db):
@@ -191,7 +223,8 @@ def swap_temp_pageviews_to_scores(wp10db):
             """INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_views)
         SELECT tp_lang, tp_page_id, tp_article, tp_views
         FROM temp_pageviews
-        ON DUPLICATE KEY UPDATE ps_views = VALUES(ps_views);"""
+        ON DUPLICATE KEY UPDATE
+          ps_article = VALUES(ps_article), ps_views = VALUES(ps_views);"""
         )
         wp10db.commit()
 
@@ -217,17 +250,25 @@ def update_pageviews(filter_lang=None, commit_after=50000):
     wp10db = wp10_connect()
     try:
         truncate_temp_pageviews(wp10db)
-        n = 0
-        for lang, article, page_id, views in pageview_components():
-            if filter_lang is None or lang == filter_lang:
-                insert_temp_pageviews(wp10db, lang, article, page_id, views)
+        replicas = wikipedia_langs()
+        # The rows of one wiki are contiguous in the dump.
+        for lang, rows in itertools.groupby(pageview_components(), key=lambda r: r[0]):
+            if filter_lang is not None and lang != filter_lang:
+                continue
 
-            n += 1
-            if n >= commit_after:
-                logger.debug("Committing in temp db")
-                wp10db.commit()
-                n = 0
-        wp10db.commit()
+            wiki = lang.decode("utf-8")
+            if wiki not in replicas:
+                logger.warning("No replica for %s, skipping its pageviews", wiki)
+                continue
+
+            wikidb = wikilang_connect(wiki)
+            try:
+                for batch in itertools.batched(rows, commit_after):
+                    stage_pageviews(wp10db, wikidb, lang, batch)
+                    logger.debug("Committing in temp db")
+                    wp10db.commit()
+            finally:
+                wikidb.close()
         logger.debug("Swapping data from temp db to scores db")
         swap_temp_pageviews_to_scores(wp10db)
         reset_missing_articles_pageviews(wp10db)
