@@ -181,11 +181,14 @@ def reset_missing_articles_pageviews(wp10db):
 
 
 def insert_temp_pageviews(wp10db, lang, article, page_id, views):
+    # The dump has one row per title a page was requested under (redirects,
+    # case variants, old names), all carrying the same page id, so the views
+    # of a row that already exists are added to, not replaced.
     with wp10db.cursor() as cursor:
         cursor.execute(
             """INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)
               VALUES (%(lang)s, %(page_id)s, %(article)s, %(views)s)
-              ON DUPLICATE KEY UPDATE tp_views = %(views)s
+              ON DUPLICATE KEY UPDATE tp_views = tp_views + %(views)s
           """,
             {"lang": lang, "page_id": page_id, "article": article, "views": views},
         )

@@ -338,7 +338,9 @@ class ScoresTest(BaseWpOneDbTest):
                 'VALUES ("en", "Statue_of_Liberty", 1234, 100)'
             )
 
-        scores.insert_temp_pageviews(self.wp10db, "en", "Statue_of_Liberty", 1234, 200)
+        scores.insert_temp_pageviews(
+            self.wp10db, "en", "Liberty_Enlightening_the_World", 1234, 200
+        )
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 1234")
@@ -347,7 +349,7 @@ class ScoresTest(BaseWpOneDbTest):
             self.assertEqual(result["tp_lang"], b"en")
             self.assertEqual(result["tp_article"], b"Statue_of_Liberty")
             self.assertEqual(result["tp_page_id"], 1234)
-            self.assertEqual(result["tp_views"], 200)
+            self.assertEqual(result["tp_views"], 300)
 
     def test_swap_temp_pageviews_to_scores(self):
         with self.wp10db.cursor() as cursor:
