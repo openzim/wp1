@@ -1,12 +1,14 @@
 import bz2
 from datetime import datetime
 import os.path
+import socket
 import unittest
 from unittest.mock import patch, MagicMock, mock_open
 
+import pymysql.err
 import requests
 
-from wp1.base_db_test import BaseWpOneDbTest
+from wp1.base_db_test import BaseCombinedDbTest
 from wp1.constants import WP1_USER_AGENT
 from wp1.exceptions import Wp1ScoreProcessingError
 from wp1 import scores
@@ -74,7 +76,7 @@ pageview_error_bz2 = bz2.compress(pageview_error_text)
 pageview_sister_projects_bz2 = bz2.compress(pageview_sister_projects_text)
 
 
-class ScoresTest(BaseWpOneDbTest):
+class ScoresTest(BaseCombinedDbTest):
 
     @patch("wp1.scores.requests")
     def test_wiki_languages(self, mock_requests):
@@ -320,7 +322,9 @@ class ScoresTest(BaseWpOneDbTest):
             self.assertEqual(result["ps_views"], 0)
 
     def test_insert_temp_pageviews(self):
-        scores.insert_temp_pageviews(self.wp10db, "en", "Statue_of_Liberty", 1234, 100)
+        scores.insert_temp_pageviews(
+            self.wp10db, "en", [(1234, "Statue_of_Liberty", 100)]
+        )
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT * FROM temp_pageviews WHERE tp_page_id = 1234")
@@ -339,7 +343,7 @@ class ScoresTest(BaseWpOneDbTest):
             )
 
         scores.insert_temp_pageviews(
-            self.wp10db, "en", "Liberty_Enlightening_the_World", 1234, 200
+            self.wp10db, "en", [(1234, "Statue_of_Liberty", 200)]
         )
 
         with self.wp10db.cursor() as cursor:
@@ -394,15 +398,41 @@ class ScoresTest(BaseWpOneDbTest):
             n = cursor.fetchone()["cnt"]
             self.assertEqual(0, n)
 
+    def _insert_pages(self, *pages):
+        with self.wikidb.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO page (page_id, page_namespace, page_title)"
+                " VALUES (%s, %s, %s)",
+                pages,
+            )
+        self.wikidb.commit()
+
+    @patch("wp1.scores.wikilang_connect")
     @patch("wp1.scores.wp10_connect")
     @patch("wp1.scores.download_pageviews")
     @patch("wp1.scores.pageview_components")
-    def test_update_pageviews(self, mock_components, mock_download, mock_db_connect):
+    def test_update_pageviews(
+        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
+    ):
         mock_db_connect.return_value = self.wp10db
+        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
+        self._insert_pages(
+            (100, 0, b"Statue_of_Liberty"),
+            (150, 1, b"Statue_of_Liberty"),
+            (200, 0, b"Eiffel_Tower"),
+            (300, 0, b"George-\xc3\x89tienne_Cartier_Monument"),
+        )
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_views)"
+                'VALUES ("en", 200, "Eiffel_Tower_(Paris)", 1)'
+            )
         mock_components.return_value = (
-            (b"en", b"Statue_of_Liberty", 100, 100),
-            (b"en", b"Eiffel_Tower", 200, 200),
-            (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", 300, 300),
+            (b"en", b"Statue_of_Liberty", b"100", 100),
+            (b"en", b"Talk:Statue_of_Liberty", b"150", 7),
+            (b"en", b"The_Statue_of_Liberty", b"100", 5),
+            (b"en", b"Tour_Eiffel", b"200", 200),
+            (b"fr", b"George-\xc3\x89tienne_Cartier_Monument", b"300", 300),
         )
 
         scores.update_pageviews(commit_after=2)
@@ -410,24 +440,41 @@ class ScoresTest(BaseWpOneDbTest):
         mock_download.assert_called_once()
 
         with self.wp10db.cursor() as cursor:
-            cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
-            n = cursor.fetchone()["cnt"]
-            self.assertEqual(3, n)
+            cursor.execute(
+                "SELECT ps_lang, ps_page_id, ps_article, ps_views FROM page_scores"
+                " ORDER BY ps_page_id"
+            )
+            actual = [tuple(row.values()) for row in cursor.fetchall()]
+        self.assertEqual(
+            [
+                (b"en", 100, b"Statue_of_Liberty", 105),
+                (b"en", 200, b"Eiffel_Tower", 200),
+                (b"fr", 300, b"George-\xc3\x89tienne_Cartier_Monument", 300),
+            ],
+            actual,
+        )
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
             n = cursor.fetchone()["cnt"]
             self.assertEqual(0, n)
 
+    @patch("wp1.scores.wikilang_connect")
     @patch("wp1.scores.wp10_connect")
     @patch("wp1.scores.insert_temp_pageviews", side_effect=Exception("DB error"))
     @patch("wp1.scores.download_pageviews")
     @patch("wp1.scores.pageview_components")
     def test_update_pageviews_rollback_on_error(
-        self, mock_components, mock_download, mock_insert, mock_db_connect
+        self,
+        mock_components,
+        mock_download,
+        mock_insert,
+        mock_db_connect,
+        mock_wiki_connect,
     ):
         mock_db = MagicMock(return_value=self.wp10db)
         mock_db_connect.return_value = mock_db
+        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
         mock_components.return_value = (
             (b"en", b"Statue_of_Liberty", 100, 100),
             (b"en", b"Eiffel_Tower", 200, 200),
@@ -450,9 +497,14 @@ class ScoresTest(BaseWpOneDbTest):
             n = cursor.fetchone()["cnt"]
             self.assertEqual(0, n)
 
+    @patch("wp1.scores.wikilang_connect")
     @patch("wp1.scores.download_pageviews")
     @patch("wp1.scores.pageview_components")
-    def test_update_pageviews_filter(self, mock_components, mock_download):
+    def test_update_pageviews_filter(
+        self, mock_components, mock_download, mock_wiki_connect
+    ):
+        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
+        self._insert_pages((300, 0, b"George-\xc3\x89tienne_Cartier_Monument"))
         mock_components.return_value = (
             (b"en", b"Statue_of_Liberty", 100, 100),
             (b"en", b"Eiffel_Tower", 200, 200),
@@ -462,7 +514,64 @@ class ScoresTest(BaseWpOneDbTest):
         scores.update_pageviews(filter_lang="fr")
 
         mock_download.assert_called_once()
+        mock_wiki_connect.assert_called_once_with("fr")
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
             n = cursor.fetchone()["cnt"]
             self.assertEqual(1, n)
+
+    @patch("wp1.scores.wikilang_connect")
+    @patch("wp1.scores.wp10_connect")
+    @patch("wp1.scores.download_pageviews")
+    @patch("wp1.scores.pageview_components")
+    def test_update_pageviews_wiki_without_replica(
+        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
+    ):
+        def connect(lang):
+            if lang == "abstract":
+                error = pymysql.err.OperationalError(2003, "Can't connect")
+                error.original_exception = socket.gaierror()
+                raise error
+            return self.connect_wiki_db()
+
+        mock_db_connect.return_value = self.wp10db
+        mock_wiki_connect.side_effect = connect
+        self._insert_pages((300, 0, b"Tour_Eiffel"))
+        mock_components.return_value = (
+            (b"abstract", b"Z801", b"100", 100),
+            (b"fr", b"Tour_Eiffel", b"300", 300),
+        )
+
+        scores.update_pageviews()
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT ps_lang, ps_page_id FROM page_scores")
+            actual = [tuple(row.values()) for row in cursor.fetchall()]
+        self.assertEqual([(b"fr", 300)], actual)
+
+    @patch("wp1.scores.wikilang_connect")
+    @patch("wp1.scores.wp10_connect")
+    @patch("wp1.scores.download_pageviews")
+    @patch("wp1.scores.pageview_components")
+    def test_update_pageviews_replica_error_aborts(
+        self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
+    ):
+        def connect(lang):
+            if lang == "en":
+                raise pymysql.err.OperationalError(1045, "Access denied")
+            return self.connect_wiki_db()
+
+        mock_db_connect.return_value = self.wp10db
+        mock_wiki_connect.side_effect = connect
+        self._insert_pages((300, 0, b"Tour_Eiffel"))
+        mock_components.return_value = (
+            (b"en", b"Eiffel_Tower", b"200", 200),
+            (b"fr", b"Tour_Eiffel", b"300", 300),
+        )
+
+        scores.update_pageviews()
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) as cnt FROM page_scores")
+            n = cursor.fetchone()["cnt"]
+            self.assertEqual(0, n)
