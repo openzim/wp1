@@ -36,6 +36,40 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual("Foo_Bar_Baz", actual["title"])
         self.assertEqual(datetime(2018, 12, 25, 1, 2, 3), actual["timestamp_dt"])
 
+    def _redirect_response(self, ns, title):
+        return {
+            "query": {
+                "redirects": [{"to": title}],
+                "pages": {
+                    "123": {
+                        "ns": ns,
+                        "title": title,
+                        "revisions": [{"timestamp": "2018-12-25T01:02:03Z"}],
+                    }
+                },
+            }
+        }
+
+    @patch("wp1.logic.api.page.site")
+    def test_get_redirect_replace_namespace(self, patched_site):
+        patched_site.api.return_value = self._redirect_response(
+            118, "Draft:Foo Bar Baz"
+        )
+
+        actual = api_page.get_redirect("Foo_Bar")
+        self.assertEqual(118, actual["ns"])
+        self.assertEqual("Foo_Bar_Baz", actual["title"])
+
+    @patch("wp1.logic.api.page.site")
+    def test_get_redirect_main_namespace_keeps_colon(self, patched_site):
+        patched_site.api.return_value = self._redirect_response(
+            0, "Star Wars: Episode I"
+        )
+
+        actual = api_page.get_redirect("Episode_I")
+        self.assertEqual(0, actual["ns"])
+        self.assertEqual("Star_Wars:_Episode_I", actual["title"])
+
     @patch("wp1.logic.api.page.site")
     def test_get_moves(self, patched_site):
         patched_site.logevents.return_value = [
