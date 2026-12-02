@@ -2,22 +2,19 @@ import csv
 import itertools
 import logging
 import os.path
-import socket
 from bz2 import BZ2Decompressor
 from collections import Counter, namedtuple
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-import pymysql.err
 import requests
-from pymysql.constants import ER
 
 from wp1 import app_logging
 from wp1.constants import WP1_USER_AGENT
 from wp1.config import get_settings
 from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.time import get_current_datetime
-from wp1.wikilang_db import connect as wikilang_connect
+from wp1.wikilang_db import connect as wikilang_connect, wikipedia_langs
 from wp1.wp10_db import connect as wp10_connect
 
 PageviewRecord = namedtuple("PageviewRecord", ["lang", "name", "page_id", "views"])
@@ -185,17 +182,6 @@ def reset_missing_articles_pageviews(wp10db):
     wp10db.commit()
 
 
-def connect_wiki(lang):
-    """Connect to the replica of a Wikipedia, None if there is no such replica."""
-    try:
-        return wikilang_connect(lang)
-    except pymysql.err.OperationalError as e:
-        no_host = isinstance(getattr(e, "original_exception", None), socket.gaierror)
-        if no_host or e.args[0] == ER.BAD_DB_ERROR:
-            return None
-        raise
-
-
 def page_titles(wikidb, page_ids):
     """Titles of the pages in page_ids that are in namespace 0, by page id."""
     with wikidb.cursor() as cursor:
@@ -264,17 +250,18 @@ def update_pageviews(filter_lang=None, commit_after=50000):
     wp10db = wp10_connect()
     try:
         truncate_temp_pageviews(wp10db)
+        replicas = wikipedia_langs()
         # The rows of one wiki are contiguous in the dump.
         for lang, rows in itertools.groupby(pageview_components(), key=lambda r: r[0]):
             if filter_lang is not None and lang != filter_lang:
                 continue
 
             wiki = lang.decode("utf-8")
-            wikidb = connect_wiki(wiki)
-            if wikidb is None:
+            if wiki not in replicas:
                 logger.warning("No replica for %s, skipping its pageviews", wiki)
                 continue
 
+            wikidb = wikilang_connect(wiki)
             try:
                 for batch in itertools.batched(rows, commit_after):
                     stage_pageviews(wp10db, wikidb, lang, batch)

@@ -1,7 +1,6 @@
 import bz2
 from datetime import datetime
 import os.path
-import socket
 import unittest
 from unittest.mock import patch, MagicMock, mock_open
 
@@ -77,6 +76,12 @@ pageview_sister_projects_bz2 = bz2.compress(pageview_sister_projects_text)
 
 
 class ScoresTest(BaseCombinedDbTest):
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch("wp1.scores.wikipedia_langs", return_value={"en", "fr"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     @patch("wp1.scores.requests")
     def test_wiki_languages(self, mock_requests):
@@ -527,22 +532,17 @@ class ScoresTest(BaseCombinedDbTest):
     def test_update_pageviews_wiki_without_replica(
         self, mock_components, mock_download, mock_db_connect, mock_wiki_connect
     ):
-        def connect(lang):
-            if lang == "abstract":
-                error = pymysql.err.OperationalError(2003, "Can't connect")
-                error.original_exception = socket.gaierror()
-                raise error
-            return self.connect_wiki_db()
-
         mock_db_connect.return_value = self.wp10db
-        mock_wiki_connect.side_effect = connect
+        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
         self._insert_pages((300, 0, b"Tour_Eiffel"))
         mock_components.return_value = (
-            (b"abstract", b"Z801", b"100", 100),
+            (b"mo", b"Pagina_principal\xc4\x83", b"100", 100),
             (b"fr", b"Tour_Eiffel", b"300", 300),
         )
 
         scores.update_pageviews()
+
+        mock_wiki_connect.assert_called_once_with("fr")
 
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT ps_lang, ps_page_id FROM page_scores")
