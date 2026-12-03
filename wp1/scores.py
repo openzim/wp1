@@ -105,17 +105,17 @@ def raw_pageviews(decode=False):
                 if not chunk:
                     break
                 data = decompressor.decompress(chunk)
-                lines = [line for line in data.split(b"\n") if line]
-                if not lines:
+                if not data:
                     continue
 
-                # Reunite incomplete lines
-                yield trailing + lines[0]
-                yield from lines[1:-1]
-                trailing = lines[-1]
+                # The last piece is the start of a line that continues in the
+                # next chunk, or empty when the data ends with a line break.
+                *lines, trailing = (trailing + data).split(b"\n")
+                yield from (line for line in lines if line)
 
             # Nothing left, yield the last line
-            yield trailing
+            if trailing:
+                yield trailing
 
     if decode:
         for line in as_bytes():
