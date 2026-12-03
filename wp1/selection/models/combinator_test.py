@@ -106,7 +106,7 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
         actual = self.builder.validate(**params)
 
         self.assertEqual(
-            ([], [], ["Please add at least one builder to the Include group"]), actual
+            ([], [], ["Please add at least one selection to the Include group"]), actual
         )
 
     def test_validate_invalid_include_operation(self):
@@ -119,7 +119,8 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
             [],
             [],
             [
-                "Please select a valid operation (union or intersection) for the Include group"
+                "Please choose how to combine the Include group: AND (only shared "
+                "articles) or OR (any article)"
             ],
         )
         self.assertEqual(expected, actual)
@@ -136,7 +137,7 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
         expected = (
             [],
             [],
-            ["Builders cannot be both included and excluded: Builder A"],
+            ["Selections cannot be both included and excluded: Builder A"],
         )
         self.assertEqual(expected, actual)
 
@@ -160,7 +161,8 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
             [],
             [],
             [
-                "Builder Builder A belongs to another user. You can only reference your own builders."
+                "Builder A belongs to another user. You can only combine your own "
+                "selections."
             ],
         )
         self.assertEqual(expected, actual)
@@ -175,7 +177,9 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
             [],
             [],
             [
-                "Builder Builder A belongs to project 'de.wikipedia.org'. All referenced builders must use the same project."
+                "Builder A is for de.wikipedia.org, but this combinator is for "
+                "en.wikipedia.org. All selections in a combinator must be for the "
+                "same project."
             ],
         )
         self.assertEqual(expected, actual)
@@ -192,7 +196,9 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
             [],
             [],
             [
-                "Builder Builder A is a combinator. Combinators can only reference leaf builders such as Simple, SPARQL, PetScan, or WikiProject."
+                "Builder A is a combinator. Combinators can only include other "
+                "kinds of selections, such as Simple, SPARQL, Petscan or "
+                "WikiProject."
             ],
         )
         self.assertEqual(expected, actual)
@@ -387,10 +393,75 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
             [],
             [],
             [
-                "Builder 'builder-a' no longer exists. Please remove it from this combinator."
+                "One of the selections in this combinator no longer exists. "
+                "Please remove it."
             ],
         )
         self.assertEqual(expected, actual)
+
+    def test_validate_missing_builders_in_db_does_not_show_ids(self):
+        actual = self.builder.validate(
+            project="en.wikipedia.org",
+            user_id="1234",
+            wp10db=self.wp10db,
+            include={"builders": ["builder-a", "builder-b"], "operation": "union"},
+        )
+
+        expected = (
+            [],
+            [],
+            [
+                "2 of the selections in this combinator no longer exist. "
+                "Please remove them."
+            ],
+        )
+        self.assertEqual(expected, actual)
+
+    def test_validate_missing_params_does_not_show_param_names(self):
+        params = dict(self.params)
+        del params["wp10db"]
+
+        with self.assertLogs("wp1.selection.models.combinator", level="ERROR") as logs:
+            actual = self.builder.validate(**params)
+
+        self.assertEqual(
+            (
+                [],
+                [],
+                ["This combinator could not be checked. Please try again later."],
+            ),
+            actual,
+        )
+        self.assertIn("wp10db", logs.output[0])
+
+    def test_build_deleted_reference_is_fatal_without_id(self):
+        self._insert_builder(id_="builder-a", current_version=1)
+        self._insert_selection("selection-a", "builder-a", "object-a")
+        s3 = MagicMock()
+        s3.download_fileobj.side_effect = lambda _key, buffer: buffer.write(b"A\n")
+
+        with self.assertRaises(Wp1FatalSelectionError) as context:
+            self.builder.build(
+                "text/tab-separated-values",
+                project="en.wikipedia.org",
+                user_id="1234",
+                wp10db=self.wp10db,
+                s3=s3,
+                include={
+                    "builders": ["builder-a", "builder-gone"],
+                    "operation": "union",
+                },
+            )
+
+        message = str(context.exception)
+        self.assertIn("A selection in this combinator no longer exists", message)
+        self.assertNotIn("builder-gone", message)
+        [error] = context.exception.extra["referenced_builder_errors"]
+        self.assertIsNone(error["builder_id"])
+        self.assertEqual("REFERENCED_SELECTION_DELETED", error["code"])
+        self.assertEqual("no longer exists", error["reason"])
+        self.assertEqual("Edit this combinator and remove it.", error["action"])
+        self.assertEqual("FAILED", error["status"])
 
     def test_build_with_latest_selections_in_db(self):
         self._insert_builder(id_="builder-a", current_version=1)

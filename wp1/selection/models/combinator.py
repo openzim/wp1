@@ -5,6 +5,7 @@ import wp1.logic.builder as logic_builder
 from wp1.logic import util as logic_util
 from wp1.exceptions import (
     ObjectNotFoundError,
+    Wp1FatalMetaSelectionError,
     Wp1FatalSelectionError,
     Wp1MetaBuilderProcessError,
     Wp1RetryableSelectionError,
@@ -22,20 +23,20 @@ def _validate_group_shape(
 
     if group is None:
         if required:
-            errors.append(f"Please add at least one builder to the {name} group")
+            errors.append(f"Please add at least one selection to the {name} group")
         return [], errors
 
     if not isinstance(group, dict):
-        return [], [f"The {name} group must be a dictionary"]
+        return [], [f"The {name} group is not valid"]
 
     builder_values = group.get("builders", [])
     if builder_values is None:
         builder_values = []
     if not isinstance(builder_values, list):
-        return [], [f"The {name} group builder list must be a list"]
+        return [], [f"The {name} group's list of selections is not valid"]
 
     if required and not builder_values:
-        errors.append(f"Please add at least one builder to the {name} group")
+        errors.append(f"Please add at least one selection to the {name} group")
 
     builders: list[str] = []
     has_invalid_builder_id = False
@@ -45,12 +46,13 @@ def _validate_group_shape(
             continue
         builders.append(builder_id)
     if has_invalid_builder_id:
-        errors.append(f"The {name} group contains an invalid builder ID")
+        errors.append(f"The {name} group contains a selection that is not valid")
 
     operation = group.get("operation")
     if builder_values and operation not in ("union", "intersection"):
         errors.append(
-            f"Please select a valid operation (union or intersection) for the {name} group"
+            f"Please choose how to combine the {name} group: AND (only shared "
+            "articles) or OR (any article)"
         )
 
     return builders, errors
@@ -114,13 +116,15 @@ class Builder(MetaBuilder):
         if params.get("project") is None:
             missing_params.append("project")
         if missing_params:
+            # A server-side bug, not something the user can fix, so keep the
+            # parameter names in the log and out of the message.
+            logger.error(
+                "Combinator validation called without: %s", ", ".join(missing_params)
+            )
             return (
                 [],
                 [],
-                [
-                    "Missing required validation parameters: "
-                    + ", ".join(missing_params)
-                ],
+                ["This combinator could not be checked. Please try again later."],
             )
 
         wp10db = params["wp10db"]
@@ -140,7 +144,7 @@ class Builder(MetaBuilder):
                 for builder_id in overlapping_builder_ids
             ]
             errors.append(
-                "Builders cannot be both included and excluded: "
+                "Selections cannot be both included and excluded: "
                 + ", ".join(overlapping_labels)
             )
 
@@ -150,41 +154,53 @@ class Builder(MetaBuilder):
         referenced_ids = set(include_builders + exclude_builders)
 
         if builder_id is not None and logic_util.as_text(builder_id) in referenced_ids:
-            errors.append("This combinator cannot reference itself")
+            errors.append("A combinator cannot include itself")
 
         if errors:
             return ([], [], errors)
 
+        missing_count = 0
+        project_text = logic_util.as_text(project)
         for reference_id in referenced_ids:
             try:
                 builder = logic_builder.get_builder(wp10db, reference_id)
             except ObjectNotFoundError:
                 # TODO: #1178 - Think more about broken referenced builders.
-                errors.append(
-                    f"Builder {reference_id!r} no longer exists. Please remove it "
-                    "from this combinator."
-                )
+                # A deleted selection has no name left to show, and its ID
+                # means nothing to the user, so these are counted instead.
+                missing_count += 1
                 continue
 
             label = builder.label
 
             if builder.user_id != logic_util.as_text(user_id):
                 errors.append(
-                    f"Builder {label} belongs to another user. You can only "
-                    "reference your own builders."
+                    f"{label} belongs to another user. You can only combine "
+                    "your own selections."
                 )
-            if builder.project != logic_util.as_text(project):
+            if builder.project != project_text:
                 errors.append(
-                    f"Builder {label} belongs to project "
-                    f"{builder.project!r}. All referenced builders "
-                    "must use the same project."
+                    f"{label} is for {builder.project}, but this combinator is "
+                    f"for {project_text}. All selections in a combinator must "
+                    "be for the same project."
                 )
             if logic_builder.is_meta_builder(builder):
                 errors.append(
-                    f"Builder {label} is a combinator. Combinators can only "
-                    "reference leaf builders such as Simple, SPARQL, PetScan, "
-                    "or WikiProject."
+                    f"{label} is a combinator. Combinators can only include "
+                    "other kinds of selections, such as Simple, SPARQL, "
+                    "Petscan or WikiProject."
                 )
+
+        if missing_count == 1:
+            errors.append(
+                "One of the selections in this combinator no longer exists. "
+                "Please remove it."
+            )
+        elif missing_count > 1:
+            errors.append(
+                f"{missing_count} of the selections in this combinator no longer "
+                "exist. Please remove them."
+            )
 
         if errors:
             return ([], [], errors)
@@ -216,12 +232,22 @@ class Builder(MetaBuilder):
             try:
                 builder = logic_builder.get_builder(wp10db, builder_id)
             except ObjectNotFoundError:
-                reference = {
-                    "id": None,
-                    "name": None,
-                    "model": None,
-                    "label": builder_id,
-                }
+                # There is nothing to fetch, and the ID means nothing to the
+                # user. Retrying can't bring the selection back, so this is
+                # fatal: the combinator has to be edited.
+                reference = {"id": None, "name": None, "model": None}
+                failures.append(
+                    (
+                        reference,
+                        Wp1FatalMetaSelectionError(
+                            "A selection in this combinator no longer exists",
+                            code="REFERENCED_SELECTION_DELETED",
+                            reason="no longer exists",
+                            action="Edit this combinator and remove it.",
+                        ),
+                    )
+                )
+                continue
             else:
                 reference = {
                     "id": builder.id,
@@ -287,7 +313,8 @@ class Builder(MetaBuilder):
         except Wp1MetaBuilderProcessError as e:
             referenced_builder_errors = e.to_user_messages()
             message = (
-                "Could not build Combinator because referenced selections failed: "
+                "Could not build this combinator because some of its selections "
+                "need attention: "
                 + "; ".join(error["message"] for error in referenced_builder_errors)
             )
             extra = {"referenced_builder_errors": referenced_builder_errors}
