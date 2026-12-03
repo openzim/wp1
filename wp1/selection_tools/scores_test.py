@@ -301,6 +301,37 @@ class ScoresTest(BaseCombinedDbTest):
 
         self.assertEqual(lines, actual)
 
+    def raw_pageviews_from_chunks(self, chunks):
+        # Each read of the file is decompressed to the next chunk.
+        file = MagicMock()
+        file.__enter__.return_value.read.side_effect = [*chunks, b""]
+        with (
+            patch("builtins.open", return_value=file),
+            patch("wp1.selection_tools.scores.BZ2Decompressor") as decompressor,
+        ):
+            decompressor.return_value.decompress.side_effect = lambda chunk: chunk
+            return list(scores.raw_pageviews(pathlib.Path("dump")))
+
+    def test_raw_pageviews_line_split_between_chunks(self):
+        actual = self.raw_pageviews_from_chunks(
+            [b"af.wikipedia A 1 desktop 4 F1\naf.wiki", b"pedia B 2 desktop 3 F1\n"]
+        )
+
+        self.assertEqual(
+            [b"af.wikipedia A 1 desktop 4 F1", b"af.wikipedia B 2 desktop 3 F1"],
+            actual,
+        )
+
+    def test_raw_pageviews_chunk_starts_with_line_break(self):
+        actual = self.raw_pageviews_from_chunks(
+            [b"af.wikipedia A 1 desktop 4 F1", b"\naf.wikipedia B 2 desktop 3 F1\n"]
+        )
+
+        self.assertEqual(
+            [b"af.wikipedia A 1 desktop 4 F1", b"af.wikipedia B 2 desktop 3 F1"],
+            actual,
+        )
+
     @patch("wp1.selection_tools.scores.requests.get")
     def test_prepare_pageviews(self, mock_get_response):
         pageviews_dir = self._pageviews_dir()
