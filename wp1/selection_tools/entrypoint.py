@@ -236,10 +236,12 @@ def fetch_page_metrics_from_db(
     into a single metric row per page. The temp tables are 1:1 on the page, so
     only the ratings need aggregating.
     """
-    # Ratings are joined with tabs: project names can contain commas.
+    # Ratings are joined with tabs: project names can contain commas. A NULL
+    # quality or importance is spelled NULL, as in the Perl, since CONCAT of a
+    # NULL is NULL and GROUP_CONCAT would drop the whole rating.
     ratings_select = (
-        "GROUP_CONCAT(CONCAT(r.r_project, '=', r.r_quality, ':', r.r_importance)"
-        " SEPARATOR '\t')"
+        "GROUP_CONCAT(CONCAT(r.r_project, '=', COALESCE(r.r_quality, 'NULL'), ':',"
+        " COALESCE(r.r_importance, 'NULL')) SEPARATOR '\t')"
         if with_ratings
         else "NULL"
     )
@@ -289,12 +291,14 @@ def fetch_page_scores_and_ratings_from_db(
     other wiki a title match would attach another article's ratings. Rows come
     in page id order, as the Perl's merge_lists.pl wrote them.
     """
-    # Ratings are joined with tabs: project names can contain commas. Read per
-    # page by a subquery, so the rows stream in primary key order with no
-    # grouping or sort.
+    # Ratings are joined with tabs: project names can contain commas, and a
+    # NULL quality or importance is spelled NULL (see fetch_page_metrics_from_db).
+    # Read per page by a subquery, so the rows stream in primary key order with
+    # no grouping or sort.
     ratings_select = (
         """(SELECT GROUP_CONCAT(
-               CONCAT(r_project, '=', r_quality, ':', r_importance)
+               CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
+                      COALESCE(r_importance, 'NULL'))
                ORDER BY r_project, r_namespace SEPARATOR '\t')
            FROM ratings WHERE r_article = ps_article)"""
         if with_ratings

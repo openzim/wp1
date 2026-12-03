@@ -100,6 +100,36 @@ class EntrypointTest(BaseWpOneDbTest):
 
         self.assertEqual([("Paris", 7, 2, 3, 4, 1)], [r.as_tsv_row() for r in actual])
 
+    def test_ratings_with_null_quality_or_importance(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ratings"
+                " (r_project, r_namespace, r_article, r_quality, r_importance)"
+                ' VALUES ("Alpha", 0, "Foo", "FA-Class", NULL),'
+                ' ("Beta", 0, "Foo", NULL, "Low-Class")'
+            )
+            cursor.execute(
+                "INSERT INTO temp_pagesize (tp_lang, tp_page_id, tp_article, tp_size)"
+                ' VALUES ("en", 1, "Foo", 1000)'
+            )
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_score)"
+                ' VALUES ("en", 1, "Foo", 500)'
+            )
+        expected = ("Alpha=FA-Class:NULL", "Beta=NULL:Low-Class")
+
+        metrics = list(
+            entrypoint.fetch_page_metrics_from_db(self.wp10db, "en", with_ratings=True)
+        )
+        scores = list(
+            entrypoint.fetch_page_scores_and_ratings_from_db(
+                self.wp10db, "en", with_ratings=True
+            )
+        )
+
+        self.assertEqual(expected, tuple(sorted(metrics[0].ratings)))
+        self.assertEqual(expected, scores[0].ratings)
+
     def test_fetch_page_scores_and_ratings_orders_ratings(self):
         ratings = [
             ("Zoology", 0, "B-Class", "Mid-Class"),
