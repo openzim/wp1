@@ -1,4 +1,5 @@
 import pathlib
+from collections import defaultdict
 from collections.abc import Generator
 from wp1.selection_tools import strip_prefix, write_tsv_rows_to_file
 from wp1.selection_tools.models import (
@@ -12,6 +13,12 @@ from wp1.selection_tools.wiki import generate_category_entries, generate_langlin
 def build_projects_list(
     projects_dir: pathlib.Path, scores_fp: pathlib.Path, all_fp: pathlib.Path
 ) -> None:
+    """Write one file per WikiProject listing its rated articles by score.
+
+    The entries are grouped in memory and each file is written once, so only
+    one file is open at a time: enwiki has more projects than a process may
+    usually keep open.
+    """
     projects_dir.mkdir(exist_ok=True)
 
     scores: dict[str, int] = {}
@@ -20,47 +27,22 @@ def build_projects_list(
             title, score = line.rstrip("\n").split("\t")
             scores[title] = int(score)
 
-    project_file_handles = {}
-
-    def get_project_file_handle(project: str):
-        fh = project_file_handles.get(project)
-        if fh is None:
-            fh = (projects_dir / (project.replace("/", "_") + ".tsv.tmp")).open(
-                "w", encoding="utf-8"
-            )
-            project_file_handles[project] = fh
-        return fh
-
+    # Keyed by file name: projects whose names differ only by "/" and "_"
+    # share a file.
+    entries_by_file: defaultdict[str, list[ScoredTitle]] = defaultdict(list)
     with all_fp.open(encoding="utf-8") as f:
         for line in f:
             row = parse_page_score_with_ratings(line)
-            score = int(scores.get(row.article, 0))
+            entry = ScoredTitle(row.article, scores.get(row.article, 0))
             for rating in row.ratings:
                 project = rating.split("=", 1)[0]
-                get_project_file_handle(project).write(f"{row.article}\t{score}\n")
+                entries_by_file[project.replace("/", "_") + ".tsv"].append(entry)
 
-    for fh in project_file_handles.values():
-        fh.close()
-
-    for tmp_fp in projects_dir.glob("*.tsv.tmp"):
-        entries: list[ScoredTitle] = []
-        with tmp_fp.open(encoding="utf-8") as f:
-            for line in f:
-                title, score = line.rstrip("\n").split("\t")
-                entries.append(ScoredTitle(title, int(score)))
+    for name, entries in entries_by_file.items():
+        # Stable, so equal scores keep the order of all.tsv.
         entries.sort(key=lambda entry: entry.score, reverse=True)
-
-        seen: set[ScoredTitle] = set()
-        titles: list[str] = []
-
-        for entry in entries:
-            if entry not in seen:
-                seen.add(entry)
-                titles.append(entry.title)
-
-        out_fp = projects_dir / tmp_fp.name[:-4]  # strip ".tmp"
-        out_fp.write_text("\n".join(titles) + "\n", encoding="utf-8")
-        tmp_fp.unlink()
+        titles = [entry.title for entry in dict.fromkeys(entries)]
+        (projects_dir / name).write_text("\n".join(titles) + "\n", encoding="utf-8")
 
 
 def get_vital_articles() -> Generator[VitalArticle, None, None]:
