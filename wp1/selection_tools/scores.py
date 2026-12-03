@@ -507,6 +507,20 @@ def stage_pageviews(
     )
 
 
+# Rows per executemany() call when staging a wiki's pages.
+STAGING_BATCH_SIZE = 10_000
+
+
+def _insert_in_batches(cursor: "Cursor", statement: str, rows: Iterable[tuple]) -> None:
+    """executemany() the rows a batch at a time.
+
+    PyMySQL's executemany() raises StopIteration when given an empty iterator,
+    which is what a wiki with no rows of a kind (no redirects, say) produces.
+    """
+    for batch in itertools.batched(rows, STAGING_BATCH_SIZE):
+        cursor.executemany(statement, batch)
+
+
 def insert_temp_redirects(
     wp10db: "Connection[Cursor]",
     lang: str,
@@ -517,7 +531,8 @@ def insert_temp_redirects(
     Chains are flattened afterwards by resolve_temp_redirects.
     """
     with wp10db.cursor() as cursor:
-        cursor.executemany(
+        _insert_in_batches(
+            cursor,
             """INSERT INTO temp_redirects (tr_lang, tr_source_id, tr_target_id)
               VALUES (%s, %s, %s)
               ON DUPLICATE KEY UPDATE tr_target_id = VALUES(tr_target_id)""",
@@ -534,7 +549,8 @@ def insert_temp_pagesize(
 ):
     """Insert each page's size in temp_pagesize."""
     with wp10db.cursor() as cursor:
-        cursor.executemany(
+        _insert_in_batches(
+            cursor,
             """INSERT INTO temp_pagesize
                 (tp_lang, tp_page_id, tp_article, tp_size)
               VALUES (%s, %s, %s, %s)
@@ -555,7 +571,8 @@ def insert_temp_pagelinks(
 ):
     """Insert each page's links in temp_pagelinks."""
     with wp10db.cursor() as cursor:
-        cursor.executemany(
+        _insert_in_batches(
+            cursor,
             """INSERT INTO temp_pagelinks
                 (tp_lang, tp_page_id, tp_article, tp_links)
               VALUES (%s, %s, %s, %s)
@@ -576,7 +593,8 @@ def insert_temp_pagelanglinks(
 ):
     """Insert each page's language links in temp_pagelanglinks."""
     with wp10db.cursor() as cursor:
-        cursor.executemany(
+        _insert_in_batches(
+            cursor,
             """INSERT INTO temp_pagelanglinks
                 (tp_lang, tp_page_id, tp_article, tp_lang_links)
               VALUES (%s, %s, %s, %s)
@@ -597,7 +615,8 @@ def insert_temp_pagescores(
 ):
     """Insert each page's score in temp_pagescores."""
     with wp10db.cursor() as cursor:
-        cursor.executemany(
+        _insert_in_batches(
+            cursor,
             """INSERT INTO temp_pagescores
                 (tp_lang, tp_page_id, tp_article, tp_score)
               VALUES (%s, %s, %s, %s)
@@ -624,10 +643,21 @@ def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
         wp10db.commit()
 
 
+# Each round of resolve_temp_redirects doubles the length of chain it has
+# followed, so this many rounds follow chains of up to 2**5 = 32 redirects.
+REDIRECT_RESOLVE_ROUNDS = 5
+
+
 def resolve_temp_redirects(wp10db: "Connection[Cursor]"):
-    """Follow redirect-to-redirect chains so each source maps to its target."""
+    """Follow redirect-to-redirect chains so each source maps to its target.
+
+    A redirect whose chain does not reach a page that is not itself a redirect
+    (a loop, a chain into a loop or into a dangling redirect, or one longer
+    than the rounds allow) is left with no target.
+    """
     with wp10db.cursor() as cursor:
-        while True:
+        # On a loop whose length is not a power of two, targets never settle.
+        for _ in range(REDIRECT_RESOLVE_ROUNDS):
             cursor.execute("""UPDATE temp_redirects r
                 JOIN temp_redirects n
                     ON n.tr_lang = r.tr_lang AND n.tr_source_id = r.tr_target_id
@@ -635,6 +665,10 @@ def resolve_temp_redirects(wp10db: "Connection[Cursor]"):
                 WHERE r.tr_target_id <> n.tr_target_id""")
             if cursor.rowcount == 0:
                 break
+        cursor.execute("""UPDATE temp_redirects r
+            JOIN temp_redirects n
+                ON n.tr_lang = r.tr_lang AND n.tr_source_id = r.tr_target_id
+            SET r.tr_target_id = NULL""")
     wp10db.commit()
 
 

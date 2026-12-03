@@ -747,3 +747,61 @@ class ScoresTest(BaseCombinedDbTest):
         with self.wp10db.cursor() as cursor:
             cursor.execute("SELECT COUNT(*) as cnt FROM temp_pageviews")
             self.assertEqual(0, cursor.fetchone()["cnt"])
+
+    def test_insert_temp_tables_with_no_rows(self):
+        # A wiki can have no rows of a kind: muswiki has no redirects.
+        inserts = (
+            (scores.insert_temp_redirects, "temp_redirects"),
+            (scores.insert_temp_pagesize, "temp_pagesize"),
+            (scores.insert_temp_pagelinks, "temp_pagelinks"),
+            (scores.insert_temp_pagelanglinks, "temp_pagelanglinks"),
+            (scores.insert_temp_pagescores, "temp_pagescores"),
+        )
+        for insert, table in inserts:
+            with self.subTest(table=table):
+                insert(self.wp10db, "mus", (row for row in ()))
+
+                with self.wp10db.cursor() as cursor:
+                    cursor.execute(f"SELECT COUNT(*) AS cnt FROM {table}")
+                    self.assertEqual(0, cursor.fetchone()["cnt"])
+
+    def _resolved_redirects(self, *redirects):
+        """Stage the (source, target) redirects and resolve them, by source."""
+        scores.insert_temp_redirects(self.wp10db, "en", redirects)
+        scores.resolve_temp_redirects(self.wp10db)
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT tr_source_id, tr_target_id FROM temp_redirects")
+            return {r["tr_source_id"]: r["tr_target_id"] for r in cursor.fetchall()}
+
+    def test_resolve_temp_redirects_chain(self):
+        # 1 -> 2 -> 3 -> page 100, and 4 -> page 100 directly.
+        actual = self._resolved_redirects((1, 2), (2, 3), (3, 100), (4, 100))
+
+        self.assertEqual({1: 100, 2: 100, 3: 100, 4: 100}, actual)
+
+    def test_resolve_temp_redirects_longest_chain(self):
+        # Redirects 1 -> 2 -> ... -> n -> page 1000, as long as is followed.
+        n = 2**scores.REDIRECT_RESOLVE_ROUNDS
+        redirects = [(i, i + 1) for i in range(1, n)] + [(n, 1000)]
+
+        actual = self._resolved_redirects(*redirects)
+
+        self.assertEqual({i: 1000 for i in range(1, n + 1)}, actual)
+
+    def test_resolve_temp_redirects_loops(self):
+        # Only page 100 is not a redirect; nothing else reaches it.
+        loops = {
+            "self": [(1, 1)],
+            "2-cycle": [(1, 2), (2, 1)],
+            "3-cycle": [(1, 2), (2, 3), (3, 1)],
+            "chain into 3-cycle": [(9, 1), (1, 2), (2, 3), (3, 1)],
+            "chain into dangling redirect": [(1, 2), (2, None)],
+        }
+        for name, redirects in loops.items():
+            with self.subTest(name):
+                scores.truncate_temp_redirects(self.wp10db)
+
+                actual = self._resolved_redirects(*redirects, (50, 100))
+
+                expected = {source: None for source, _ in redirects}
+                self.assertEqual({**expected, 50: 100}, actual)
