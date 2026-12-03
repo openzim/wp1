@@ -2,6 +2,8 @@ import unittest
 from unittest.mock import patch, Mock, MagicMock
 import uuid
 
+import attr
+
 from wp1.base_db_test import BaseWpOneDbTest
 from wp1.config import override_settings
 from wp1.web.emails import respond_to_zim_task_completed
@@ -65,10 +67,16 @@ class EmailConfirmationTest(BaseWpOneDbTest):
             s_remaining_generations=2,
         )
 
+        mock_decrement.return_value = True
+
         respond_to_zim_task_completed(self.wp10db, self.zim_task, zim_schedule)
 
         mock_decrement.assert_called_once_with(self.wp10db, b"test-schedule-id")
-        mock_notify.assert_called_once_with(self.wp10db, self.zim_task, zim_schedule)
+        mock_notify.assert_called_once_with(
+            self.wp10db,
+            self.zim_task,
+            attr.evolve(zim_schedule, s_remaining_generations=1),
+        )
 
     @patch("wp1.web.emails.notify_user_for_scheduled_zim")
     @patch("wp1.logic.zim_schedules.decrement_remaining_generations")
