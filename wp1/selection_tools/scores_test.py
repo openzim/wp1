@@ -4,6 +4,7 @@ import gzip
 import os.path
 import pathlib
 import tempfile
+import time
 from unittest.mock import patch, MagicMock, mock_open
 
 import pymysql.err
@@ -635,6 +636,29 @@ class ScoresTest(BaseCombinedDbTest):
             ],
             actual,
         )
+
+    @patch("wp1.selection_tools.scores.wikilang_connect")
+    def test_load_temp_pageviews_after_idle_timeout(self, mock_wiki_connect):
+        # Preparing the dump can outlast the server's wait_timeout.
+        mock_wiki_connect.side_effect = lambda lang: self.connect_wiki_db()
+        self._insert_pages((100, 0, b"Statue_of_Liberty"))
+        split_dir = self._write_split(
+            en=[b"en.wikipedia Statue_of_Liberty 100 desktop 60 A60"]
+        )
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SET SESSION wait_timeout = 1")
+
+        def slow_prepare():
+            time.sleep(2)
+            return split_dir
+
+        with patch("wp1.selection_tools.scores.prepare_pageviews", slow_prepare):
+            scores.load_temp_pageviews(self.wp10db, "en")
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT tp_page_id, tp_views FROM temp_pageviews")
+            actual = [tuple(row.values()) for row in cursor.fetchall()]
+        self.assertEqual([(100, 60)], actual)
 
     @patch("wp1.selection_tools.scores.wikilang_connect")
     @patch(

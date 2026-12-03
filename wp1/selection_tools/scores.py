@@ -807,6 +807,9 @@ def load_temp_pageviews(
 
     try:
         split_dir = prepare_pageviews()
+        # Preparing the dump can take tens of minutes when this build is the
+        # one that downloads and splits it.
+        wp10db.ping(reconnect=True)
         truncate_temp_pageviews(wp10db)
         wikidb = wikilang_connect(lang)
         try:

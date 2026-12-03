@@ -480,10 +480,10 @@ def _upload_dir(base_dir: pathlib.Path, config: RemoteConfig) -> None:
 
 def build_selections(lang_code: str, data_dir: pathlib.Path):
     upload_target = check_upload_target()
-    wikidb = wikilang_db.connect(lang_code)
+    # The replica connection is opened once the pageviews are staged, and
+    # ToolsDB's is checked before each use that follows a long gather: either
+    # would otherwise idle past the server's wait_timeout and fail hours in.
     wp10db = wp10_connect()
-    wikidb.ping()
-    wp10db.ping()
 
     wiki = f"{lang_code}wiki"
 
@@ -516,6 +516,8 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     pageviews_tsv_fp = lang_dir / "pageviews.tsv"
     with pageviews_tsv_fp.open("w", encoding="utf-8") as f:
         write_tsv_rows_to_file(f, fetch_pageviews_from_db(wp10db, lang_code))
+
+    wikidb = wikilang_db.connect(lang_code)
 
     ## Gather redirects so their links, language links and views can be folded
     ## onto the pages they point at.
@@ -563,6 +565,7 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
         if link.target in page_ids:
             link_counts[link.target] = link_counts.get(link.target, 0) + 1
 
+    wp10db.ping(reconnect=True)
     insert_temp_pagelinks(
         wp10db,
         lang_code,
@@ -587,7 +590,9 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
             title = langlink.source_title
             if title in page_ids:
                 langlink_counts[title] = langlink_counts.get(title, 0) + 1
+    wikidb.close()
 
+    wp10db.ping(reconnect=True)
     insert_temp_pagelanglinks(
         wp10db,
         lang_code,
@@ -634,6 +639,7 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     # SCORE AND RUN THE FINAL UPDATE                                     #
     ######################################################################
     logger.info("Scoring pages...")
+    wp10db.ping(reconnect=True)
     scores_by_title = dict(
         generate_scores_from_rows(
             fetch_page_metrics_from_db(wp10db, lang_code, with_ratings=wiki == "enwiki")
@@ -685,6 +691,7 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
                 )
             ),
         )
+    wp10db.close()
 
     ######################################################################
     # COMPUTE TOP SELECTIONS                                             #
@@ -744,9 +751,6 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
         shutil.copytree(custom_dir, en_needed_dir / "customs")
 
     readme_fp.write_text("".join(readme_lines), encoding="utf-8")
-
-    wp10db.close()
-    wikidb.close()
 
     ######################################################################
     # COMPRESS all files                                                 #
