@@ -1,13 +1,24 @@
+import csv
 import gzip
 import itertools
+import logging
+import math
 import pathlib
 import re
 import shutil
-import math
+from bz2 import BZ2Decompressor
 from collections import Counter
 from collections.abc import Generator, Iterable
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
+import requests
+from pymysql.connections import Connection
+from pymysql.cursors import Cursor
+
+from wp1.config import get_settings
+from wp1.constants import WP1_USER_AGENT
+from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.selection_tools.models import (
     PageLangLinkCount,
     PageLinkCount,
@@ -18,26 +29,10 @@ from wp1.selection_tools.models import (
     ScoredTitle,
     WikiLang,
     decode_row,
-    parse_page_metrics,
 )
-import csv
-from pymysql import Connection
-import logging
-from bz2 import BZ2Decompressor
-from datetime import datetime, timedelta
-
-import requests
-
-from wp1.constants import WP1_USER_AGENT
-from wp1.config import get_settings
-from wp1.exceptions import Wp1ScoreProcessingError
 from wp1.time import get_current_datetime
 from wp1.wikilang_db import connect as wikilang_connect
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pymysql.cursors import Cursor
 logger = logging.getLogger(__name__)
 
 
@@ -176,15 +171,6 @@ def generate_scores_from_rows(
     yield from results
 
 
-def generate_scores(src: pathlib.Path) -> Generator[ScoredTitle, None, None]:
-    def rows():
-        with src.open(encoding="utf-8") as f:
-            for line in f:
-                yield parse_page_metrics(line)
-
-    yield from generate_scores_from_rows(rows())
-
-
 def wiki_languages() -> Generator[WikiLang, None, None]:
     r = requests.get(
         "https://wikistats.wmcloud.org/api.php?action=dump&table=wikipedias&format=csv",
@@ -227,7 +213,7 @@ def get_pageview_url() -> str:
 
 def get_pageview_file_path(filename: str) -> pathlib.Path:
     path = pathlib.Path(get_settings().FILE_PATH_PAGEVIEWS)
-    path.mkdir(exist_ok=True)
+    path.mkdir(parents=True, exist_ok=True)
     return path / filename
 
 
@@ -274,40 +260,30 @@ def download_pageviews() -> None:
     logger.info(f"Downloaded pageviews file to {cur_filepath}")
 
 
-def raw_pageviews(
-    fp: pathlib.Path, decode: bool = False
-) -> Generator[str | bytes, None, None]:
-    def as_bytes():
-        decompressor = BZ2Decompressor()
-        trailing = b""
-        with open(fp, "rb") as f:
-            while True:
-                # Read data in 1 MB chunks
-                chunk = f.read(1024 * 1024)
-                if not chunk:
-                    break
-                try:
-                    data = trailing + decompressor.decompress(chunk)
-                except (OSError, EOFError) as e:
-                    raise Wp1ScoreProcessingError(
-                        f"Pageviews file {fp} is corrupt"
-                    ) from e
+def raw_pageviews(fp: pathlib.Path) -> Generator[bytes, None, None]:
+    """The lines of a bz2 pageview dump, without their line breaks."""
+    decompressor = BZ2Decompressor()
+    trailing = b""
+    with open(fp, "rb") as f:
+        while True:
+            # Read data in 1 MB chunks
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            try:
+                data = trailing + decompressor.decompress(chunk)
+            except (OSError, EOFError) as e:
+                raise Wp1ScoreProcessingError(f"Pageviews file {fp} is corrupt") from e
 
-                # The last piece is the start of a line that continues in the
-                # next chunk, or empty when the chunk ends on a line break.
-                *lines, trailing = data.split(b"\n")
-                yield from lines
+            # The last piece is the start of a line that continues in the
+            # next chunk, or empty when the chunk ends on a line break.
+            *lines, trailing = data.split(b"\n")
+            yield from lines
 
-        if not decompressor.eof:
-            raise Wp1ScoreProcessingError(f"Pageviews file {fp} is truncated")
-        if trailing:
-            yield trailing
-
-    if decode:
-        for line in as_bytes():
-            yield line.decode("utf-8")
-    else:
-        yield from as_bytes()
+    if not decompressor.eof:
+        raise Wp1ScoreProcessingError(f"Pageviews file {fp} is truncated")
+    if trailing:
+        yield trailing
 
 
 # Wiki codes become file names, so only plain ones are accepted.
@@ -423,7 +399,7 @@ def pageview_components(lines: Iterable[bytes]) -> Generator[Pageview, None, Non
         yield tally
 
 
-def reset_missing_articles_pageviews(wp10db: "Connection[Cursor]", lang: str):
+def reset_missing_articles_pageviews(wp10db: Connection, lang: str):
     """Zero the views of pages with none staged. Commit is left to the caller."""
     with wp10db.cursor() as cursor:
         cursor.execute(
@@ -440,7 +416,7 @@ def reset_missing_articles_pageviews(wp10db: "Connection[Cursor]", lang: str):
         )
 
 
-def delete_non_current_page_scores(wp10db: "Connection[Cursor]", lang: str):
+def delete_non_current_page_scores(wp10db: Connection, lang: str):
     """Remove rows that are not part of this run's page set.
 
     Commit is left to the caller.
@@ -460,7 +436,7 @@ def delete_non_current_page_scores(wp10db: "Connection[Cursor]", lang: str):
         )
 
 
-def page_titles(wikidb: "Connection[Cursor]", page_ids: list[int]) -> dict[int, str]:
+def page_titles(wikidb: Connection, page_ids: list[int]) -> dict[int, str]:
     """Titles of the pages in page_ids that are in namespace 0, by page id."""
     titles: dict[int, str] = {}
     with wikidb.cursor() as cursor:
@@ -476,7 +452,7 @@ def page_titles(wikidb: "Connection[Cursor]", page_ids: list[int]) -> dict[int, 
 
 
 def insert_temp_pageviews(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[tuple[int, str, int]],
 ):
@@ -492,8 +468,8 @@ def insert_temp_pageviews(
 
 
 def stage_pageviews(
-    wp10db: "Connection[Cursor]",
-    wikidb: "Connection[Cursor]",
+    wp10db: Connection,
+    wikidb: Connection,
     lang: str,
     batch: Iterable[Pageview],
 ):
@@ -526,7 +502,7 @@ def _insert_in_batches(cursor: "Cursor", statement: str, rows: Iterable[tuple]) 
 
 
 def insert_temp_redirects(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[tuple[int, int | None]],
 ):
@@ -543,7 +519,7 @@ def insert_temp_redirects(
 
 
 def insert_temp_pagesize(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[PageSize],
     commit: bool = True,
@@ -565,7 +541,7 @@ def insert_temp_pagesize(
 
 
 def insert_temp_pagelinks(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[PageLinkCount],
     commit: bool = True,
@@ -587,7 +563,7 @@ def insert_temp_pagelinks(
 
 
 def insert_temp_pagelanglinks(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[PageLangLinkCount],
     commit: bool = True,
@@ -609,7 +585,7 @@ def insert_temp_pagelanglinks(
 
 
 def insert_temp_pagescores(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     rows: Iterable[ScoredPage],
     commit: bool = True,
@@ -630,7 +606,7 @@ def insert_temp_pagescores(
         wp10db.commit()
 
 
-def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
+def swap_temp_pageviews_to_scores(wp10db: Connection):
     """Copy the staged pageviews into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_views)
@@ -643,38 +619,69 @@ def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
         cursor.execute(statement)
 
 
-def fold_redirect_metrics(wp10db: "Connection[Cursor]"):
+def fold_redirect_metrics(wp10db: Connection):
     """Add each redirect page's staged metrics to the page it points at.
 
     Redirects are followed one hop, as MediaWiki does. A redirect whose target
     is another redirect, itself included, points at no page in temp_pagesize,
     so its metrics are dropped rather than passed along the chain.
     """
+    # Per metric table: fold the redirects' values into their targets, then
+    # delete the redirects' rows.
     folds = (
-        ("temp_pagelinks", "tp_links"),
-        ("temp_pagelanglinks", "tp_lang_links"),
-        ("temp_pageviews", "tp_views"),
+        (
+            """INSERT INTO temp_pagelinks (tp_lang, tp_page_id, tp_article, tp_links)
+            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_links)
+            FROM temp_redirects r
+            JOIN temp_pagesize p
+                ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
+            JOIN temp_pagelinks src
+                ON src.tp_lang = r.tr_lang AND src.tp_page_id = r.tr_source_id
+            GROUP BY p.tp_lang, p.tp_page_id, p.tp_article
+            ON DUPLICATE KEY UPDATE tp_links = tp_links + VALUES(tp_links)""",
+            """DELETE src FROM temp_pagelinks src
+            JOIN temp_redirects r
+                ON r.tr_lang = src.tp_lang AND r.tr_source_id = src.tp_page_id""",
+        ),
+        (
+            """INSERT INTO temp_pagelanglinks
+                (tp_lang, tp_page_id, tp_article, tp_lang_links)
+            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_lang_links)
+            FROM temp_redirects r
+            JOIN temp_pagesize p
+                ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
+            JOIN temp_pagelanglinks src
+                ON src.tp_lang = r.tr_lang AND src.tp_page_id = r.tr_source_id
+            GROUP BY p.tp_lang, p.tp_page_id, p.tp_article
+            ON DUPLICATE KEY UPDATE
+                tp_lang_links = tp_lang_links + VALUES(tp_lang_links)""",
+            """DELETE src FROM temp_pagelanglinks src
+            JOIN temp_redirects r
+                ON r.tr_lang = src.tp_lang AND r.tr_source_id = src.tp_page_id""",
+        ),
+        (
+            """INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)
+            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_views)
+            FROM temp_redirects r
+            JOIN temp_pagesize p
+                ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
+            JOIN temp_pageviews src
+                ON src.tp_lang = r.tr_lang AND src.tp_page_id = r.tr_source_id
+            GROUP BY p.tp_lang, p.tp_page_id, p.tp_article
+            ON DUPLICATE KEY UPDATE tp_views = tp_views + VALUES(tp_views)""",
+            """DELETE src FROM temp_pageviews src
+            JOIN temp_redirects r
+                ON r.tr_lang = src.tp_lang AND r.tr_source_id = src.tp_page_id""",
+        ),
     )
     with wp10db.cursor() as cursor:
-        for table, column in folds:
-            cursor.execute(
-                f"""INSERT INTO {table} (tp_lang, tp_page_id, tp_article, {column})
-                SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.{column})
-                FROM temp_redirects r
-                JOIN temp_pagesize p
-                    ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
-                JOIN {table} src
-                    ON src.tp_lang = r.tr_lang AND src.tp_page_id = r.tr_source_id
-                GROUP BY p.tp_lang, p.tp_page_id, p.tp_article
-                ON DUPLICATE KEY UPDATE {column} = {column} + VALUES({column})"""
-            )
-            cursor.execute(f"""DELETE src FROM {table} src
-                JOIN temp_redirects r
-                    ON r.tr_lang = src.tp_lang AND r.tr_source_id = src.tp_page_id""")
+        for fold, delete in folds:
+            cursor.execute(fold)
+            cursor.execute(delete)
     wp10db.commit()
 
 
-def swap_temp_pagesize_to_scores(wp10db: "Connection[Cursor]"):
+def swap_temp_pagesize_to_scores(wp10db: Connection):
     """Copy the staged page sizes into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_size)
@@ -687,7 +694,7 @@ def swap_temp_pagesize_to_scores(wp10db: "Connection[Cursor]"):
         cursor.execute(statement)
 
 
-def swap_temp_pagelinks_to_scores(wp10db: "Connection[Cursor]"):
+def swap_temp_pagelinks_to_scores(wp10db: Connection):
     """Copy the staged page links into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_links)
@@ -700,7 +707,7 @@ def swap_temp_pagelinks_to_scores(wp10db: "Connection[Cursor]"):
         cursor.execute(statement)
 
 
-def swap_temp_pagelanglinks_to_scores(wp10db: "Connection[Cursor]"):
+def swap_temp_pagelanglinks_to_scores(wp10db: Connection):
     """Copy the staged language links into page_scores.
 
     Commit is left to the caller.
@@ -716,7 +723,7 @@ def swap_temp_pagelanglinks_to_scores(wp10db: "Connection[Cursor]"):
         cursor.execute(statement)
 
 
-def swap_temp_pagescores_to_scores(wp10db: "Connection[Cursor]"):
+def swap_temp_pagescores_to_scores(wp10db: Connection):
     """Copy the staged scores into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_score)
@@ -729,43 +736,43 @@ def swap_temp_pagescores_to_scores(wp10db: "Connection[Cursor]"):
         cursor.execute(statement)
 
 
-def truncate_temp_pageviews(wp10db: "Connection[Cursor]"):
+def truncate_temp_pageviews(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_pageviews;")
     wp10db.commit()
 
 
-def truncate_temp_redirects(wp10db: "Connection[Cursor]"):
+def truncate_temp_redirects(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_redirects;")
     wp10db.commit()
 
 
-def truncate_temp_pagesize(wp10db: "Connection[Cursor]"):
+def truncate_temp_pagesize(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_pagesize;")
     wp10db.commit()
 
 
-def truncate_temp_pagelinks(wp10db: "Connection[Cursor]"):
+def truncate_temp_pagelinks(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_pagelinks;")
     wp10db.commit()
 
 
-def truncate_temp_pagelanglinks(wp10db: "Connection[Cursor]"):
+def truncate_temp_pagelanglinks(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_pagelanglinks;")
     wp10db.commit()
 
 
-def truncate_temp_pagescores(wp10db: "Connection[Cursor]"):
+def truncate_temp_pagescores(wp10db: Connection):
     with wp10db.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE temp_pagescores;")
     wp10db.commit()
 
 
-def finalize_page_scores(wp10db: "Connection[Cursor]", lang: str):
+def finalize_page_scores(wp10db: Connection, lang: str):
     """Apply the staged metrics and enforce the current-run page set.
 
     Every change to page_scores is made in one transaction, so readers see the
@@ -798,7 +805,7 @@ def finalize_page_scores(wp10db: "Connection[Cursor]", lang: str):
 
 
 def load_temp_pageviews(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
     lang: str,
     commit_after: int = 50000,
 ):

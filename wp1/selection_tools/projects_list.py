@@ -52,7 +52,7 @@ def build_translated_titles(
             source, lang, target = line.rstrip("\n").split("\t")
             if lang == lang_code and source in titles:
                 results[target] = scores.get(target, 0)
-    return sorted(results, key=results.get, reverse=True)
+    return sorted(results, key=results.__getitem__, reverse=True)
 
 
 def build_translated_list(

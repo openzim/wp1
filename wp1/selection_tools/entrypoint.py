@@ -1,14 +1,41 @@
-from typing import TYPE_CHECKING, Any
+import argparse
+import logging
+import pathlib
+import shlex
+import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Generator
-from wp1 import app_logging
-import shlex
-import subprocess
 from concurrent.futures import as_completed
 from concurrent.futures.process import ProcessPoolExecutor
-import shutil
-from pymysql import Connection
+from typing import Any, NamedTuple
+
+from pymysql.connections import Connection
+
+from wp1 import app_logging, wikilang_db
+from wp1.exceptions import Wp1Error
+from wp1.selection_tools import write_tsv_rows_to_file
+from wp1.selection_tools.constants import BASE_DIR, DATA_DIR
+from wp1.selection_tools.custom import build_custom_selections
+from wp1.selection_tools.models import (
+    ArticleRating,
+    LangLink,
+    Page,
+    PageLangLinkCount,
+    PageLink,
+    PageLinkCount,
+    PageMetrics,
+    PageScore,
+    PageScoreWithRatings,
+    PageSize,
+    PageTitleCount,
+    PageWithRedirect,
+    Redirect,
+    ScoredPage,
+    decode_row,
+)
+from wp1.selection_tools.projects_list import build_langlinks, build_translated_list
 from wp1.selection_tools.scores import (
     finalize_page_scores,
     fold_redirect_metrics,
@@ -28,51 +55,18 @@ from wp1.selection_tools.scores import (
     truncate_temp_pageviews,
     truncate_temp_redirects,
 )
-from wp1.selection_tools.constants import BASE_DIR, DATA_DIR
-from wp1.selection_tools.custom import build_custom_selections
-from wp1.selection_tools.models import (
-    LangLink,
-    Page,
-    PageWithRedirect,
-    PageLangLinkCount,
-    PageLink,
-    PageLinkCount,
-    PageMetrics,
-    PageScore,
-    PageScoreWithRatings,
-    PageSize,
-    PageTitleCount,
-    ScoredPage,
-    ArticleRating,
-    Redirect,
-    decode_row,
-)
-from wp1.selection_tools.projects_list import build_translated_list
-import pathlib
-from wp1.selection_tools.projects_list import build_langlinks
-from wp1.wp10_db import connect as wp10_connect
-from wp1.selection_tools import write_tsv_rows_to_file
 from wp1.selection_tools.wiki.en import (
     build_projects_list as build_enwiki_projects_list,
-    get_vital_articles,
 )
-from wp1 import wikilang_db
-import argparse
-import logging
-
-if TYPE_CHECKING:
-    from pymysql.cursors import Cursor
-
-from typing import NamedTuple
-
-from wp1.exceptions import Wp1Error
+from wp1.selection_tools.wiki.en import get_vital_articles
 from wp1.time import get_current_datetime
+from wp1.wp10_db import connect as wp10_connect
 
 logger = logging.getLogger(__name__)
 
 
 def fetch_paginated_rows_from_db(
-    conn: "Connection[Cursor]", statement: str, batch_size: int, row_type: type
+    conn: Connection, statement: str, batch_size: int, row_type: type
 ) -> Generator[Any, None, None]:
     """Fetch rows from a range query, stopping when a batch is empty."""
     lower = 0
@@ -89,31 +83,13 @@ def fetch_paginated_rows_from_db(
 
 
 def fetch_ratings_from_db(
-    wp10db: "Connection[Cursor]",
+    wp10db: Connection,
 ) -> Generator[ArticleRating, None, None]:
-    "Fetch ratings data from teh ratings table"
-    stmt = """
-    SELECT r_article, r_project, r_quality, r_importance
-    FROM ratings
-    """
+    """Fetch every rating from the ratings table."""
     with wp10db.cursor() as cursor:
         cursor.execute(
-            "SELECT DISTINCT r_importance FROM ratings where r_importance IS NOT NULL"
+            "SELECT r_article, r_project, r_quality, r_importance FROM ratings"
         )
-        # Rows are dicts, so the importance is taken from the decoded row.
-        importances = [decode_row(row)[0] for row in cursor.fetchall()]
-        for importance in importances:
-            logger.info(f"Gathering ratings with importance {importance}...")
-            cursor.execute(stmt + " WHERE r_importance = %s", (importance,))
-            while True:
-                rows = cursor.fetchmany(10_000)
-                if not rows:
-                    break
-                for row in rows:
-                    yield ArticleRating(*decode_row(row))
-
-        logger.info("Gathering ratings with importance IS NULL...")
-        cursor.execute(stmt + " WHERE r_importance IS NULL")
         while True:
             rows = cursor.fetchmany(10_000)
             if not rows:
@@ -123,7 +99,7 @@ def fetch_ratings_from_db(
 
 
 def fetch_pageviews_from_db(
-    wp10db: "Connection[Cursor]", lang_code: str
+    wp10db: Connection, lang_code: str
 ) -> Generator[PageTitleCount, None, None]:
     """Fetch pages and view data from the temp_pageviews table"""
     stmt = """
@@ -143,7 +119,7 @@ def fetch_pageviews_from_db(
 
 
 def fetch_page_scores_from_db(
-    wp10db: "Connection[Cursor]", lang_code: str
+    wp10db: Connection, lang_code: str
 ) -> Generator[PageScore, None, None]:
     """Fetch scores data from the page_scores table.
 
@@ -168,7 +144,7 @@ def fetch_page_scores_from_db(
 
 
 def fetch_langlinks_from_db(
-    wikidb: "Connection[Cursor]",
+    wikidb: Connection,
 ) -> Generator[LangLink, None, None]:
     stmt = """
     SELECT page_title, ll_lang, ll_title
@@ -188,7 +164,7 @@ def fetch_langlinks_from_db(
 
 
 def fetch_redirects_from_db(
-    wikidb: "Connection[Cursor]",
+    wikidb: Connection,
 ) -> Generator[Redirect, None, None]:
     stmt = """
     SELECT redirect.rd_from, target.page_id
@@ -210,7 +186,7 @@ def fetch_redirects_from_db(
 
 
 def fetch_pagesize_from_db(
-    wp10db: "Connection[Cursor]", lang_code: str
+    wp10db: Connection, lang_code: str
 ) -> Generator[Page, None, None]:
     """Fetch page size data from temp_pagesize table"""
     stmt = """
@@ -229,45 +205,57 @@ def fetch_pagesize_from_db(
                 yield Page(*decode_row(row))
 
 
-def fetch_page_metrics_from_db(
-    wp10db: "Connection[Cursor]", lang_code: str, with_ratings: bool
-) -> Generator[PageMetrics, None, None]:
-    """Read each page's staged metrics back for scoring.
+# A page's ratings, as Project=Quality:Importance joined with tabs: project
+# names can contain commas. A NULL quality or importance is spelled NULL, as in
+# the Perl: CONCAT of a NULL is NULL, and GROUP_CONCAT would drop the rating.
+# Read by a subquery per page, so the rows need no grouping or sort.
 
-    Joins the per-metric temp tables (and, for enwiki, the project ratings)
-    into a single metric row per page. The temp tables are 1:1 on the page, so
-    only the ratings need aggregating.
-    """
-    # Ratings are joined with tabs: project names can contain commas. A NULL
-    # quality or importance is spelled NULL, as in the Perl, since CONCAT of a
-    # NULL is NULL and GROUP_CONCAT would drop the whole rating.
-    ratings_select = (
-        "GROUP_CONCAT(CONCAT(r.r_project, '=', COALESCE(r.r_quality, 'NULL'), ':',"
-        " COALESCE(r.r_importance, 'NULL')) SEPARATOR '\t')"
-        if with_ratings
-        else "NULL"
-    )
-    ratings_join = (
-        "LEFT JOIN ratings r ON r.r_article = p.tp_article" if with_ratings else ""
-    )
-    stmt = f"""
+_PAGE_METRICS_SQL = """
     SELECT p.tp_page_id, p.tp_article, p.tp_size,
            COALESCE(pl.tp_links, 0) AS links,
            COALESCE(ll.tp_lang_links, 0) AS langlinks,
            COALESCE(tpv.tp_views, 0) AS views,
-           {ratings_select} AS ratings
+           NULL AS ratings
     FROM temp_pagesize p
     LEFT JOIN temp_pagelinks pl
-        ON pl.tp_lang = p.tp_lang AND pl.tp_article = p.tp_article
+        ON pl.tp_lang = p.tp_lang AND pl.tp_page_id = p.tp_page_id
     LEFT JOIN temp_pagelanglinks ll
-        ON ll.tp_lang = p.tp_lang AND ll.tp_article = p.tp_article
+        ON ll.tp_lang = p.tp_lang AND ll.tp_page_id = p.tp_page_id
     LEFT JOIN temp_pageviews tpv
-        ON tpv.tp_lang = p.tp_lang AND tpv.tp_article = p.tp_article
-    {ratings_join}
+        ON tpv.tp_lang = p.tp_lang AND tpv.tp_page_id = p.tp_page_id
     WHERE p.tp_lang = %s
-    GROUP BY p.tp_page_id, p.tp_article, p.tp_size,
-             pl.tp_links, ll.tp_lang_links, tpv.tp_views
+"""
+
+_PAGE_METRICS_WITH_RATINGS_SQL = """
+    SELECT p.tp_page_id, p.tp_article, p.tp_size,
+           COALESCE(pl.tp_links, 0) AS links,
+           COALESCE(ll.tp_lang_links, 0) AS langlinks,
+           COALESCE(tpv.tp_views, 0) AS views,
+           (SELECT GROUP_CONCAT(
+                CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
+                       COALESCE(r_importance, 'NULL'))
+                ORDER BY r_project, r_namespace SEPARATOR '\t')
+            FROM ratings WHERE r_article = p.tp_article) AS ratings
+    FROM temp_pagesize p
+    LEFT JOIN temp_pagelinks pl
+        ON pl.tp_lang = p.tp_lang AND pl.tp_page_id = p.tp_page_id
+    LEFT JOIN temp_pagelanglinks ll
+        ON ll.tp_lang = p.tp_lang AND ll.tp_page_id = p.tp_page_id
+    LEFT JOIN temp_pageviews tpv
+        ON tpv.tp_lang = p.tp_lang AND tpv.tp_page_id = p.tp_page_id
+    WHERE p.tp_lang = %s
+"""
+
+
+def fetch_page_metrics_from_db(
+    wp10db: Connection, lang_code: str, with_ratings: bool
+) -> Generator[PageMetrics, None, None]:
+    """Read each page's staged metrics back for scoring.
+
+    Joins the per-metric temp tables, all keyed by page id, into one row per
+    page, with the project ratings for enwiki.
     """
+    stmt = _PAGE_METRICS_WITH_RATINGS_SQL if with_ratings else _PAGE_METRICS_SQL
     with wp10db.cursor() as cursor:
         cursor.execute(stmt, (lang_code,))
         while True:
@@ -284,8 +272,30 @@ def fetch_page_metrics_from_db(
                 )
 
 
+_PAGE_SCORES_SQL = """
+    SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
+           NULL AS ratings_str
+    FROM page_scores
+    WHERE ps_lang = %s
+    ORDER BY ps_page_id
+"""
+
+# The ratings as in _PAGE_METRICS_WITH_RATINGS_SQL.
+_PAGE_SCORES_WITH_RATINGS_SQL = """
+    SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
+           (SELECT GROUP_CONCAT(
+                CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
+                       COALESCE(r_importance, 'NULL'))
+                ORDER BY r_project, r_namespace SEPARATOR '\t')
+            FROM ratings WHERE r_article = ps_article) AS ratings_str
+    FROM page_scores
+    WHERE ps_lang = %s
+    ORDER BY ps_page_id
+"""
+
+
 def fetch_page_scores_and_ratings_from_db(
-    wp10db: "Connection[Cursor]", lang_code: str, with_ratings: bool
+    wp10db: Connection, lang_code: str, with_ratings: bool
 ) -> Generator[PageScoreWithRatings, None, None]:
     """Fetch page scores, and for enwiki the project ratings, from database.
 
@@ -293,26 +303,7 @@ def fetch_page_scores_and_ratings_from_db(
     other wiki a title match would attach another article's ratings. Rows come
     in page id order, as the Perl's merge_lists.pl wrote them.
     """
-    # Ratings are joined with tabs: project names can contain commas, and a
-    # NULL quality or importance is spelled NULL (see fetch_page_metrics_from_db).
-    # Read per page by a subquery, so the rows stream in primary key order with
-    # no grouping or sort.
-    ratings_select = (
-        """(SELECT GROUP_CONCAT(
-               CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
-                      COALESCE(r_importance, 'NULL'))
-               ORDER BY r_project, r_namespace SEPARATOR '\t')
-           FROM ratings WHERE r_article = ps_article)"""
-        if with_ratings
-        else "NULL"
-    )
-    stmt = f"""
-    SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
-           {ratings_select} AS ratings_str
-    FROM page_scores
-    WHERE ps_lang = %s
-    ORDER BY ps_page_id
-    """
+    stmt = _PAGE_SCORES_WITH_RATINGS_SQL if with_ratings else _PAGE_SCORES_SQL
     with wp10db.cursor() as cursor:
         cursor.execute(stmt, (lang_code,))
         while True:
@@ -331,7 +322,7 @@ def fetch_page_scores_and_ratings_from_db(
 def build_top_selections(scores_fp: pathlib.Path, tops_dir: pathlib.Path) -> None:
     tops_dir.mkdir(exist_ok=True)
 
-    tops = [10, 50, 100, 500, 1000, 5000, 10_000, 50_000, 100_000, 500_000, 1000_000]
+    tops = [10, 50, 100, 500, 1000, 5000, 10_000, 50_000, 100_000, 500_000, 1_000_000]
     max_top = max(tops)
     titles: list[str] = []
     total = 0
@@ -493,7 +484,7 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     wp10db = wp10_connect()
 
     # Create directories for storing artifacts
-    logger.info(f"Creating directrories for storing artifacts at {data_dir}...")
+    logger.info(f"Creating directories for storing artifacts at {data_dir}...")
     tmp_dir = data_dir / "tmp"
     lang_dir = tmp_dir / (wiki + "_" + get_current_datetime().strftime("%Y-%m"))
     tmp_dir.mkdir(parents=True, exist_ok=True)
@@ -664,12 +655,11 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     finalize_page_scores(wp10db, lang_code)
 
     ######################################################################
-    # COMPUTE SCORES                                                     #
+    # WRITE SCORES AND MERGED LISTS                                      #
     ######################################################################
-    logger.info("Computing scores...")
+    logger.info("Writing scores...")
     scores_tsv_fp = lang_dir / "scores.tsv"
     readme_lines.append("scores.tsv: page_title score\n")
-    scores_tsv_fp = lang_dir / "scores.tsv"
 
     with scores_tsv_fp.open("w", encoding="utf-8") as f:
         write_tsv_rows_to_file(

@@ -4,31 +4,26 @@
 
 ## Key Concepts
 
-- **ScoresTest** (26 connections) — `wp1/scores_test.py`
-- **scores.py** (23 connections) — `wp1/scores.py`
+- **ScoresTest** (26 connections) — `wp1/selection_tools/scores_test.py`
+- **scores.py** (23 connections) — `wp1/selection_tools/scores.py`
 - **patch** (17 connections)
-- **update_pageviews()** (8 connections) — `wp1/scores.py`
 - **Wp1ScoreProcessingError** (7 connections) — `wp1/exceptions.py`
-- **download_pageviews()** (6 connections) — `wp1/scores.py`
-- **get_pageview_url()** (5 connections) — `wp1/scores.py`
-- **get_prev_file_path()** (4 connections) — `wp1/scores.py`
-- **get_cur_file_path()** (4 connections) — `wp1/scores.py`
-- **get_pageview_file_path()** (3 connections) — `wp1/scores.py`
-- **pageview_components()** (3 connections) — `wp1/scores.py`
-- **wiki_languages()** (2 connections) — `wp1/scores.py`
-- **raw_pageviews()** (2 connections) — `wp1/scores.py`
-- **reset_missing_articles_pageviews()** (2 connections) — `wp1/scores.py`
-- **insert_temp_pageviews()** (2 connections) — `wp1/scores.py`
-- **swap_temp_pageviews_to_scores()** (2 connections) — `wp1/scores.py`
-- **truncate_temp_pageviews()** (2 connections) — `wp1/scores.py`
-- **.test_wiki_languages()** (2 connections) — `wp1/scores_test.py`
-- **.test_wiki_languages_raises_on_http_error()** (2 connections) — `wp1/scores_test.py`
-- **.test_get_pageview_url()** (2 connections) — `wp1/scores_test.py`
-- **.test_get_pageview_url_prev()** (2 connections) — `wp1/scores_test.py`
-- **.test_get_prev_file_path()** (2 connections) — `wp1/scores_test.py`
-- **.test_get_cur_file_path()** (2 connections) — `wp1/scores_test.py`
-- **.test_download_pageviews()** (2 connections) — `wp1/scores_test.py`
-- **.test_download_pageviews_remove_prev()** (2 connections) — `wp1/scores_test.py`
+- **download_pageviews()** (6 connections) — `wp1/selection_tools/scores.py`
+- **get_pageview_url()** (5 connections) — `wp1/selection_tools/scores.py`
+- **get_cur_file_path()** (4 connections) — `wp1/selection_tools/scores.py`
+- **get_pageview_file_path()** (3 connections) — `wp1/selection_tools/scores.py`
+- **pageview_components()** (3 connections) — `wp1/selection_tools/scores.py`
+- **wiki_languages()** (2 connections) — `wp1/selection_tools/scores.py`
+- **raw_pageviews()** (2 connections) — `wp1/selection_tools/scores.py`
+- **reset_missing_articles_pageviews()** (2 connections) — `wp1/selection_tools/scores.py`
+- **insert_temp_pageviews()** (2 connections) — `wp1/selection_tools/scores.py`
+- **swap_temp_pageviews_to_scores()** (2 connections) — `wp1/selection_tools/scores.py`
+- **truncate_temp_pageviews()** (2 connections) — `wp1/selection_tools/scores.py`
+- **.test_wiki_languages()** (2 connections) — `wp1/selection_tools/scores_test.py`
+- **.test_wiki_languages_raises_on_http_error()** (2 connections) — `wp1/selection_tools/scores_test.py`
+- **.test_get_pageview_url()** (2 connections) — `wp1/selection_tools/scores_test.py`
+- **.test_get_cur_file_path()** (2 connections) — `wp1/selection_tools/scores_test.py`
+- **.test_download_pageviews()** (2 connections) — `wp1/selection_tools/scores_test.py`
 - _... and 15 more nodes in this community_
 
 ## Relationships
@@ -46,8 +41,8 @@
 ## Source Files
 
 - `wp1/exceptions.py`
-- `wp1/scores.py`
-- `wp1/scores_test.py`
+- `wp1/selection_tools/scores.py`
+- `wp1/selection_tools/scores_test.py`
 
 ## Audit Trail
 

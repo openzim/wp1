@@ -78,8 +78,8 @@ class ArticleRating(NamedTuple):
 
     article: str
     project: str
-    quality: str
-    importance: str
+    quality: str | None
+    importance: str | None
 
 
 class VitalArticle(NamedTuple):
@@ -149,10 +149,6 @@ class PageMetrics(NamedTuple):
     langlinks: int
     views: int
     ratings: tuple[str, ...]
-    score: int = 0
-
-    def as_tsv_row(self) -> tuple:
-        return (*self[:6], *self.ratings)
 
 
 class PageScoreWithRatings(NamedTuple):
@@ -168,21 +164,6 @@ class PageScoreWithRatings(NamedTuple):
 
     def as_tsv_row(self) -> tuple:
         return (*self[:6], *self.ratings)
-
-
-def parse_page_metrics(line: str) -> PageMetrics:
-    """Parse a tsv line with no scores into a PageMetrics"""
-    fields = line.rstrip("\n").split("\t")
-    title, page_id, size, links, langlinks, views, *ratings = fields
-    return PageMetrics(
-        title,
-        int(page_id),
-        int(size),
-        int(links),
-        int(langlinks),
-        int(views),
-        tuple(ratings),
-    )
 
 
 def parse_page_score_with_ratings(line: str) -> PageScoreWithRatings:

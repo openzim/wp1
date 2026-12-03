@@ -265,16 +265,6 @@ class ScoresTest(BaseCombinedDbTest):
 
         self.assertEqual(pageview_text, actual)
 
-    @patch(
-        "wp1.selection_tools.scores.get_current_datetime",
-        return_value=datetime(2024, 5, 25),
-    )
-    @patch("builtins.open", new_callable=mock_open, read_data=pageview_bz2)
-    def test_raw_pageviews_decode(self, mock_file_open, mock_datetime):
-        actual = "\n".join(scores.raw_pageviews(mock_file_open, decode=True))
-
-        self.assertEqual(pageview_text.decode("utf-8"), actual)
-
     @patch("builtins.open", new_callable=mock_open, read_data=pageview_bz2[:-10])
     def test_raw_pageviews_truncated(self, mock_file_open):
         with self.assertRaises(Wp1ScoreProcessingError):

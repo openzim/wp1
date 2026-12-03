@@ -66,6 +66,27 @@ class EntrypointTest(BaseWpOneDbTest):
         self.assertEqual(1, len(actual))
         self.assertEqual(EXPECTED_RATINGS, sorted(actual[0].ratings))
 
+    def test_fetch_page_metrics_by_page_id(self):
+        # Staged views are matched to pages by id: another page id staged
+        # under the same title (a page renamed between reads) is not counted.
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO temp_pagesize (tp_lang, tp_page_id, tp_article, tp_size)"
+                ' VALUES ("en", 10, "Apple", 1000)'
+            )
+            cursor.execute(
+                "INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)"
+                ' VALUES ("en", 10, "Apple", 900000), ("en", 555, "Apple", 3)'
+            )
+
+        actual = list(
+            entrypoint.fetch_page_metrics_from_db(self.wp10db, "en", with_ratings=False)
+        )
+
+        self.assertEqual(
+            [("Apple", 10, 900000)], [(r.title, r.page_id, r.views) for r in actual]
+        )
+
     def test_fetch_page_scores_and_ratings_project_name_with_comma(self):
         self._insert_ratings("Tank")
         with self.wp10db.cursor() as cursor:

@@ -1,8 +1,5 @@
-from pymysql import Connection
-from typing import TYPE_CHECKING
+from pymysql.connections import Connection
 
-if TYPE_CHECKING:
-    from pymysql.cursors import Cursor
 from wp1.db import connect as db_connect
 
 
@@ -13,7 +10,7 @@ def db_lang_prefix(lang: str) -> str:
     return prefix
 
 
-def connect(lang, **overrides: object) -> "Connection[Cursor]":
+def connect(lang: str, **overrides: object) -> Connection:
     prefix = db_lang_prefix(lang)
     wiki = f"{prefix}wiki"
     db = f"{wiki}_p"
