@@ -20,7 +20,6 @@ from wp1.selection_tools.scores import (
     insert_temp_redirects,
     load_temp_pageviews,
     prepare_pageviews,
-    resolve_temp_redirects,
     truncate_temp_pagelanglinks,
     truncate_temp_pagelinks,
     truncate_temp_pagescores,
@@ -439,7 +438,6 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     ## onto the pages they point at.
     logger.info("Gathering redirects...")
     insert_temp_redirects(wp10db, lang_code, fetch_redirects_from_db(wikidb))
-    resolve_temp_redirects(wp10db)
 
     ## Pages
     logger.info("Gathering pages...")

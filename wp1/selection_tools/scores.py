@@ -526,10 +526,7 @@ def insert_temp_redirects(
     lang: str,
     rows: Iterable[tuple[int, int | None]],
 ):
-    """Stage the redirects as source page id -> target page id pairs.
-
-    Chains are flattened afterwards by resolve_temp_redirects.
-    """
+    """Stage the redirects as source page id -> target page id pairs."""
     with wp10db.cursor() as cursor:
         _insert_in_batches(
             cursor,
@@ -643,37 +640,13 @@ def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
         wp10db.commit()
 
 
-# Each round of resolve_temp_redirects doubles the length of chain it has
-# followed, so this many rounds follow chains of up to 2**5 = 32 redirects.
-REDIRECT_RESOLVE_ROUNDS = 5
-
-
-def resolve_temp_redirects(wp10db: "Connection[Cursor]"):
-    """Follow redirect-to-redirect chains so each source maps to its target.
-
-    A redirect whose chain does not reach a page that is not itself a redirect
-    (a loop, a chain into a loop or into a dangling redirect, or one longer
-    than the rounds allow) is left with no target.
-    """
-    with wp10db.cursor() as cursor:
-        # On a loop whose length is not a power of two, targets never settle.
-        for _ in range(REDIRECT_RESOLVE_ROUNDS):
-            cursor.execute("""UPDATE temp_redirects r
-                JOIN temp_redirects n
-                    ON n.tr_lang = r.tr_lang AND n.tr_source_id = r.tr_target_id
-                SET r.tr_target_id = n.tr_target_id
-                WHERE r.tr_target_id <> n.tr_target_id""")
-            if cursor.rowcount == 0:
-                break
-        cursor.execute("""UPDATE temp_redirects r
-            JOIN temp_redirects n
-                ON n.tr_lang = r.tr_lang AND n.tr_source_id = r.tr_target_id
-            SET r.tr_target_id = NULL""")
-    wp10db.commit()
-
-
 def fold_redirect_metrics(wp10db: "Connection[Cursor]"):
-    """Add each redirect page's staged metrics to the page it points at."""
+    """Add each redirect page's staged metrics to the page it points at.
+
+    Redirects are followed one hop, as MediaWiki does. A redirect whose target
+    is another redirect, itself included, points at no page in temp_pagesize,
+    so its metrics are dropped rather than passed along the chain.
+    """
     folds = (
         ("temp_pagelinks", "tp_links"),
         ("temp_pagelanglinks", "tp_lang_links"),
