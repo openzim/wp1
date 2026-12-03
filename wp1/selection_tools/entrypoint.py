@@ -276,19 +276,26 @@ def fetch_page_metrics_from_db(
 
 
 def fetch_page_scores_and_ratings_from_db(
-    wp10db: "Connection[Cursor]",
-    lang_code: str,
+    wp10db: "Connection[Cursor]", lang_code: str, with_ratings: bool
 ) -> Generator[PageScoreWithRatings, None, None]:
-    """Fetch page scores with ratings from database"""
+    """Fetch page scores, and for enwiki the project ratings, from database.
+
+    The ratings table holds English Wikipedia's assessments only, so for any
+    other wiki a title match would attach another article's ratings.
+    """
     # Ratings are joined with tabs: project names can contain commas.
-    stmt = """
+    ratings_select = (
+        "GROUP_CONCAT(CONCAT(r_project, '=', r_quality, ':', r_importance)"
+        " ORDER BY r_project, r_namespace SEPARATOR '\t')"
+        if with_ratings
+        else "NULL"
+    )
+    ratings_join = "LEFT JOIN ratings ON ps_article = r_article" if with_ratings else ""
+    stmt = f"""
     SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
-           GROUP_CONCAT(
-               CONCAT(r_project, '=', r_quality, ':', r_importance)
-               ORDER BY r_project, r_namespace SEPARATOR '\t'
-           ) as ratings_str
+           {ratings_select} AS ratings_str
     FROM page_scores
-    LEFT JOIN ratings ON ps_article = r_article
+    {ratings_join}
     WHERE ps_lang = %s
     GROUP BY ps_page_id, ps_article, ps_size, ps_links, ps_lang_links, ps_views
     ORDER BY ps_score DESC
@@ -596,7 +603,9 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
             f,
             (
                 row.as_tsv_row()
-                for row in fetch_page_scores_and_ratings_from_db(wp10db, lang_code)
+                for row in fetch_page_scores_and_ratings_from_db(
+                    wp10db, lang_code, with_ratings=wiki == "enwiki"
+                )
             ),
         )
 

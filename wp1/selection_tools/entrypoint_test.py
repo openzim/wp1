@@ -72,11 +72,31 @@ class EntrypointTest(BaseWpOneDbTest):
             )
 
         actual = list(
-            entrypoint.fetch_page_scores_and_ratings_from_db(self.wp10db, "en")
+            entrypoint.fetch_page_scores_and_ratings_from_db(
+                self.wp10db, "en", with_ratings=True
+            )
         )
 
         self.assertEqual(1, len(actual))
         self.assertEqual(EXPECTED_RATINGS, sorted(actual[0].ratings))
+
+    def test_fetch_page_scores_and_ratings_without_ratings(self):
+        # The ratings are enwiki's; a frwiki page with the same title has none.
+        self._insert_ratings("Paris")
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article,"
+                " ps_size, ps_links, ps_lang_links, ps_views, ps_score)"
+                ' VALUES ("fr", 7, "Paris", 2, 3, 4, 1, 500)'
+            )
+
+        actual = list(
+            entrypoint.fetch_page_scores_and_ratings_from_db(
+                self.wp10db, "fr", with_ratings=False
+            )
+        )
+
+        self.assertEqual([("Paris", 7, 2, 3, 4, 1)], [r.as_tsv_row() for r in actual])
 
     def test_fetch_page_scores_and_ratings_orders_ratings(self):
         ratings = [
@@ -99,7 +119,9 @@ class EntrypointTest(BaseWpOneDbTest):
             )
 
         actual = list(
-            entrypoint.fetch_page_scores_and_ratings_from_db(self.wp10db, "en")
+            entrypoint.fetch_page_scores_and_ratings_from_db(
+                self.wp10db, "en", with_ratings=True
+            )
         )
 
         # By project, then by namespace.
