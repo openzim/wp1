@@ -480,12 +480,17 @@ def _upload_dir(base_dir: pathlib.Path, config: RemoteConfig) -> None:
 
 def build_selections(lang_code: str, data_dir: pathlib.Path):
     upload_target = check_upload_target()
+    wiki = f"{lang_code}wiki"
+    en_needed_dir = data_dir / "en.needed"
+    # Every other wiki translates enwiki's project lists, so it cannot be built
+    # without them.
+    if wiki != "enwiki" and not (en_needed_dir / "projects").is_dir():
+        raise Wp1Error(f"{en_needed_dir} has no project lists: build en first")
+
     # The replica connection is opened once the pageviews are staged, and
     # ToolsDB's is checked before each use that follows a long gather: either
     # would otherwise idle past the server's wait_timeout and fail hours in.
     wp10db = wp10_connect()
-
-    wiki = f"{lang_code}wiki"
 
     # Create directories for storing artifacts
     logger.info(f"Creating directrories for storing artifacts at {data_dir}...")
@@ -705,41 +710,34 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     ######################################################################
     logger.info("Creating wikiproject selections...")
     readme_lines.append("projects/*tsv: page_title (one file per project)\n")
-    en_needed_dir = data_dir / "en.needed"
     projects_dir = lang_dir / "projects"
     wiki_langlinks_fp = tmp_dir / f"{lang_code}.langlinks.tsv"
     if wiki == "enwiki":
         build_enwiki_projects_list(projects_dir, scores_tsv_fp, all_tsv_fp)
-        shutil.rmtree(en_needed_dir, ignore_errors=True)
-        en_needed_dir.mkdir(parents=True)
-        shutil.copytree(projects_dir, en_needed_dir / "projects")
-        shutil.copy(pages_tsv_fp, en_needed_dir / pages_tsv_fp.name)
-        shutil.copy(langlinks_tsv_fp, en_needed_dir / langlinks_tsv_fp.name)
     else:
-        if (en_needed_dir / "projects").exists():
-            build_langlinks(lang_code, en_needed_dir, wiki_langlinks_fp)
-            shutil.rmtree(projects_dir, ignore_errors=True)
-            projects_dir.mkdir(parents=True)
+        build_langlinks(lang_code, en_needed_dir, wiki_langlinks_fp)
+        shutil.rmtree(projects_dir, ignore_errors=True)
+        projects_dir.mkdir(parents=True)
 
-            src_files = sorted(
-                project
-                for project in (en_needed_dir / "projects").iterdir()
-                if project.is_file()
-            )
-            with ProcessPoolExecutor(max_workers=8) as executor:
-                futures = [
-                    executor.submit(
-                        build_translated_list,
-                        project,
-                        lang_code,
-                        scores_tsv_fp,
-                        wiki_langlinks_fp,
-                        projects_dir,
-                    )
-                    for project in src_files
-                ]
-                for future in as_completed(futures):
-                    future.result()
+        src_files = sorted(
+            project
+            for project in (en_needed_dir / "projects").iterdir()
+            if project.is_file()
+        )
+        with ProcessPoolExecutor(max_workers=8) as executor:
+            futures = [
+                executor.submit(
+                    build_translated_list,
+                    project,
+                    lang_code,
+                    scores_tsv_fp,
+                    wiki_langlinks_fp,
+                    projects_dir,
+                )
+                for project in src_files
+            ]
+            for future in as_completed(futures):
+                future.result()
     ######################################################################
     # CUSTOM selections                                                  #
     ######################################################################
@@ -748,7 +746,18 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     custom_dir = lang_dir / "customs"
     build_custom_selections(lang_code, scores_tsv_fp, data_dir, custom_dir, tmp_dir)
     if wiki == "enwiki":
-        shutil.copytree(custom_dir, en_needed_dir / "customs")
+        # The other wikis' input is replaced only once enwiki's lists are all
+        # built, so a failed enwiki build leaves the previous set whole.
+        part_dir = en_needed_dir.with_name(en_needed_dir.name + ".part")
+        shutil.rmtree(part_dir, ignore_errors=True)
+        part_dir.mkdir(parents=True)
+        shutil.copytree(projects_dir, part_dir / "projects")
+        shutil.copy(pages_tsv_fp, part_dir / pages_tsv_fp.name)
+        shutil.copy(langlinks_tsv_fp, part_dir / langlinks_tsv_fp.name)
+        shutil.copy(tmp_dir / "medicine.langlinks.tsv", part_dir)
+        shutil.copytree(custom_dir, part_dir / "customs")
+        shutil.rmtree(en_needed_dir, ignore_errors=True)
+        part_dir.rename(en_needed_dir)
 
     readme_fp.write_text("".join(readme_lines), encoding="utf-8")
 
@@ -797,7 +806,9 @@ def build_all_selections(
 ) -> list[str]:
     """Build selections for every Wikipedia above ``min_article_count``.
 
-    Returns the codes of the languages that could not be built.
+    Returns the codes of the languages that could not be built. English is
+    built first; if it cannot be built, the run stops there, since every other
+    wiki's project lists are translated from its.
     """
     # Every build uploads its lists and needs the pageview dump, so a run
     # without either ends here.
@@ -823,6 +834,9 @@ def build_all_selections(
                 break
         else:
             failed.append(lang.code)
+            if lang.code == "en":
+                logger.error("Stopping: the other wikis' project lists need enwiki's")
+                break
 
     if failed:
         logger.error("Selections could not be built for: %s", ", ".join(failed))

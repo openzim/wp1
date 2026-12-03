@@ -257,8 +257,10 @@ class BuildAllSelectionsTest(unittest.TestCase):
         mock_build.assert_not_called()
 
     def test_failed_language(self, mock_prepare, mock_build, mock_langs, mock_sleep):
+        mock_langs.return_value = [*LANGS, WikiLang("German", "de", 3000000)]
+
         def build(lang, data_dir):
-            if lang == "en":
+            if lang == "fr":
                 raise Exception("boom")
 
         mock_build.side_effect = build
@@ -266,13 +268,31 @@ class BuildAllSelectionsTest(unittest.TestCase):
         with self.assertLogs(entrypoint.logger, level="INFO") as logs:
             failed = entrypoint.build_all_selections()
 
-        self.assertEqual(["en"], failed)
-        # English gets its four attempts and French is still built.
+        self.assertEqual(["fr"], failed)
+        # French gets its four attempts and German is still built.
         self.assertEqual(
-            ["en", "en", "en", "en", "fr"],
+            ["en", "fr", "fr", "fr", "fr", "de"],
             [call.args[0] for call in mock_build.call_args_list],
         )
         self.assertEqual([], [line for line in logs.output if "successfully" in line])
+
+    def test_failed_english_stops_the_run(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        def build(lang, data_dir):
+            if lang == "en":
+                raise Exception("boom")
+
+        mock_build.side_effect = build
+
+        failed = entrypoint.build_all_selections()
+
+        self.assertEqual(["en"], failed)
+        # The other wikis need enwiki's project lists, so none is built.
+        self.assertEqual(
+            ["en", "en", "en", "en"],
+            [call.args[0] for call in mock_build.call_args_list],
+        )
 
     def test_failed_attempt_then_built(
         self, mock_prepare, mock_build, mock_langs, mock_sleep
@@ -285,6 +305,19 @@ class BuildAllSelectionsTest(unittest.TestCase):
         self.assertEqual(
             ["en", "en", "fr"], [call.args[0] for call in mock_build.call_args_list]
         )
+
+
+class BuildSelectionsTest(unittest.TestCase):
+    @patch("wp1.selection_tools.entrypoint.wp10_connect")
+    @patch("wp1.selection_tools.entrypoint.check_upload_target")
+    def test_needs_enwiki_project_lists(self, mock_check, mock_connect):
+        data_dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        with self.assertRaisesRegex(Wp1Error, "build en first"):
+            entrypoint.build_selections("fr", data_dir)
+
+        # Refused before any work, instead of publishing no projects/.
+        mock_connect.assert_not_called()
 
 
 REMOTE = entrypoint.RemoteConfig("upload.example.org", "2222", "/srv/wp1")

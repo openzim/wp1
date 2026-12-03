@@ -155,9 +155,8 @@ def build_custom_selections(
         "ru",
     ]
 
-    with (data_dir / "en.needed" / "medicine.langlinks.tsv").open(
-        "w", encoding="utf-8"
-    ) as f:
+    # Copied into en.needed by build_selections, with enwiki's other lists.
+    with (tmp_dir / "medicine.langlinks.tsv").open("w", encoding="utf-8") as f:
         write_tsv_rows_to_file(f, generate_langlinks("en", medicine, langs))
 
     # Ray Charles
