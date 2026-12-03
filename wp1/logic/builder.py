@@ -41,6 +41,7 @@ from wp1.models.wp10.zim_file import ZimTask
 from wp1.models.wp10.zim_schedule import ZimSchedule
 from wp1.redis_db import connect as redis_connect
 from wp1.storage import connect_storage
+from wp1.text import to_str
 from wp1.timestamp import utcnow
 from wp1.wp10_db import connect as wp10_connect
 
@@ -451,13 +452,11 @@ def _delete_builder_and_assets(
         # Cancel the scheduled rq job if it exists
         if job_id:
             try:
-                success = queues.cancel_scheduled_job(redis, job_id.decode("utf-8"))
+                success = queues.cancel_scheduled_job(redis, to_str(job_id))
                 if not success:
                     rq_cancel_success = False
             except Exception as e:
-                logger.warning(
-                    "Failed to cancel RQ job %s: %s", job_id.decode("utf-8"), str(e)
-                )
+                logger.warning("Failed to cancel RQ job %s: %s", to_str(job_id), str(e))
                 rq_cancel_success = False
 
         cursor.execute(
@@ -570,10 +569,7 @@ def get_builder(wp10db: Connection, id_: str | bytes) -> Builder:
         cursor.execute("SELECT * FROM builders WHERE b_id = %s", id_)
         db_builder = cursor.fetchone()
         if db_builder is None:
-            raise ObjectNotFoundError(
-                "No builder with id=%s"
-                % (id_.decode("utf-8") if isinstance(id_, bytes) else id_)
-            )
+            raise ObjectNotFoundError("No builder with id=%s" % to_str(id_))
         return Builder(**db_builder)
 
 
@@ -585,19 +581,16 @@ def _refresh_builder_dbname(redis: Redis, wp10db: Connection, builder: Builder) 
     proceed without it.
     """
     try:
-        dbname = logic_sites.dbname_for_project(
-            redis, builder.b_project.decode("utf-8")
-        )
+        dbname = logic_sites.dbname_for_project(redis, to_str(builder.b_project))
     except logic_sites.FETCH_ERRORS:
         logger.exception("Could not resolve dbname for project=%s", builder.b_project)
         return
     if dbname is None:
         logger.warning("No dbname found for project=%s", builder.b_project)
         return
-    encoded = dbname.encode("utf-8")
-    if encoded == builder.b_dbname:
+    if dbname == to_str(builder.b_dbname):
         return
-    builder.b_dbname = encoded
+    builder.b_dbname = dbname.encode("utf-8")
     with wp10db.cursor() as cursor:
         cursor.execute(
             "UPDATE builders SET b_dbname = %(b_dbname)s WHERE b_id = %(b_id)s",
@@ -666,7 +659,7 @@ def maybe_update_selection_zim_version(
     if builder.b_id is None:
         raise ValueError("Cannot check ZIM version for builder without b_id")
     current_zim = latest_zim_file_for(wp10db, builder.b_id)
-    if current_zim is not None and current_zim.z_status == b"FILE_READY":
+    if current_zim is not None and to_str(current_zim.z_status) == "FILE_READY":
         # There is an existing ZIM that's ready. Leave it for now and
         # the version will get updated when the new ZIM is uploaded.
         return False
@@ -703,26 +696,10 @@ def auto_handle_zim_generation(
         logger.warning("No ZIM schedule found for zim_file z_id=%s", zim_file.z_id)
         return
 
-    title = (
-        zim_schedule.s_title.decode("utf-8")
-        if isinstance(zim_schedule.s_title, bytes)
-        else zim_schedule.s_title
-    )
-    description = (
-        zim_schedule.s_description.decode("utf-8")
-        if isinstance(zim_schedule.s_description, bytes)
-        else zim_schedule.s_description
-    )
-    long_description = (
-        zim_schedule.s_long_description.decode("utf-8")
-        if isinstance(zim_schedule.s_long_description, bytes)
-        else zim_schedule.s_long_description
-    )
-    flavour = (
-        zim_schedule.s_flavour.decode("utf-8")
-        if isinstance(zim_schedule.s_flavour, bytes)
-        else zim_schedule.s_flavour
-    )
+    title = to_str(zim_schedule.s_title)
+    description = to_str(zim_schedule.s_description)
+    long_description = to_str(zim_schedule.s_long_description)
+    flavour = to_str(zim_schedule.s_flavour)
     handle_zim_generation(
         redis,
         wp10db,
@@ -750,7 +727,7 @@ def pending_zim_tasks_for(wp10db: Connection, builder_id: bytes) -> list[str]:
         if data is None:
             return []
         else:
-            return [d["z_task_id"].decode("utf-8") for d in data]
+            return [to_str(d["z_task_id"]) for d in data]
 
 
 def update_version_for_finished_zim(wp10db: Connection, task_id: str | bytes) -> None:
@@ -932,7 +909,7 @@ def zim_file_for_latest_selection(
 def latest_zim_file_url_for(wp10db: Connection, builder_id: str | bytes) -> str | None:
     zim = latest_zim_file_for(wp10db, builder_id)
 
-    if zim is None or zim.z_status != b"FILE_READY":
+    if zim is None or to_str(zim.z_status) != "FILE_READY":
         logger.warning(
             "Attempt to get ZIM URL before file ready, builder id=%s", builder_id
         )
@@ -959,16 +936,14 @@ def latest_selections_with_errors(
     res = []
     for db_selection in data:
         status = {
-            "status": db_selection["s_status"].decode("utf-8"),
+            "status": to_str(db_selection["s_status"]),
             "ext": CONTENT_TYPE_TO_EXT.get(
-                db_selection["s_content_type"].decode("utf-8"), "???"
+                to_str(db_selection["s_content_type"]), "???"
             ),
         }
         if "s_error_messages" in db_selection and db_selection["s_error_messages"]:
             try:
-                error_messages = json.loads(
-                    db_selection["s_error_messages"].decode("utf-8")
-                )
+                error_messages = json.loads(to_str(db_selection["s_error_messages"]))
             except json.decoder.JSONDecodeError:
                 error_messages = {"error_messages": []}
             status.update(**error_messages)
@@ -1076,7 +1051,7 @@ def request_zim_file_task_for_builder(
     selection = latest_selection_for(wp10db, builder.b_id, "text/tab-separated-values")
     if selection is None:
         raise ObjectNotFoundError(
-            "No selection found for builder id=%s" % builder.b_id.decode("utf-8")
+            "No selection found for builder id=%s" % to_str(builder.b_id)
         )
 
     with wp10db.cursor() as cursor:
@@ -1162,7 +1137,7 @@ def request_scheduled_zim_file_for_builder(
     # Rebuild the selection for the builder
     builder = get_builder(wp10db, builder.b_id)
     try:
-        builder_cls = get_builder_module_class(builder.b_model.decode("utf-8"))
+        builder_cls = get_builder_module_class(to_str(builder.b_model))
     except ImportError as e:
         logger.error(f"Failed to load builder module class: {e}")
         raise
@@ -1229,7 +1204,7 @@ def handle_zim_generation(
 
     if user_id is not None:
         user_id = str(user_id)
-        builder_user_id = builder.b_user_id.decode("utf-8")
+        builder_user_id = to_str(builder.b_user_id)
         if user_id != builder_user_id:
             raise UserNotAuthorizedError(
                 "Could not use builder id = %s for user id = %s"
@@ -1298,26 +1273,16 @@ def zim_file_status_for(
     zim_schedule = logic_zim_schedules.get_zim_schedule_by_zim_file_id(
         wp10db, zim_file.z_id
     )
-    data["title"] = (
-        zim_schedule.s_title.decode("utf-8")
-        if zim_schedule and isinstance(zim_schedule.s_title, bytes)
-        else (zim_schedule.s_title if zim_schedule else None)
-    )
-    data["description"] = (
-        zim_schedule.s_description.decode("utf-8")
-        if zim_schedule and isinstance(zim_schedule.s_description, bytes)
-        else (zim_schedule.s_description if zim_schedule else None)
-    )
-    data["long_description"] = (
-        zim_schedule.s_long_description.decode("utf-8")
-        if zim_schedule and isinstance(zim_schedule.s_long_description, bytes)
-        else (zim_schedule.s_long_description if zim_schedule else None)
-    )
-    data["flavour"] = (
-        zim_schedule.s_flavour.decode("utf-8")
-        if zim_schedule and isinstance(zim_schedule.s_flavour, bytes)
-        else (zim_schedule.s_flavour if zim_schedule else None)
-    )
+    if zim_schedule is not None:
+        data["title"] = to_str(zim_schedule.s_title)
+        data["description"] = to_str(zim_schedule.s_description)
+        data["long_description"] = to_str(zim_schedule.s_long_description)
+        data["flavour"] = to_str(zim_schedule.s_flavour)
+    else:
+        data["title"] = None
+        data["description"] = None
+        data["long_description"] = None
+        data["flavour"] = None
 
     return data
 
@@ -1328,11 +1293,11 @@ def _format_active_schedule_data(
     """Format active schedule data for API response."""
 
     data = {
-        "schedule_id": schedule.s_id.decode("utf-8"),
+        "schedule_id": to_str(schedule.s_id),
         "interval_months": schedule.s_interval,
         "remaining_generations": schedule.s_remaining_generations,
-        "last_updated_at": schedule.s_last_updated_at.decode("utf-8"),
-        "email": schedule.s_email.decode("utf-8") if schedule.s_email else None,
+        "last_updated_at": to_str(schedule.s_last_updated_at),
+        "email": to_str(schedule.s_email) or None,
     }
 
     # Calculate next generation date
@@ -1348,10 +1313,10 @@ def _format_active_schedule_data(
 
 def _get_builder_data(builder: dict[str, Any]) -> dict[str, Any]:
     return {
-        "id": builder["b_id"].decode("utf-8"),
-        "name": builder["b_name"].decode("utf-8"),
-        "project": builder["b_project"].decode("utf-8"),
-        "model": builder["b_model"].decode("utf-8"),
+        "id": to_str(builder["b_id"]),
+        "name": to_str(builder["b_name"]),
+        "project": to_str(builder["b_project"]),
+        "model": to_str(builder["b_model"]),
         "created_at": logic_util.wp10_timestamp_to_unix(builder["b_created_at"]),
         "updated_at": logic_util.wp10_timestamp_to_unix(builder["b_updated_at"]),
     }
@@ -1369,23 +1334,21 @@ def _get_selection_data(builder: dict[str, Any]) -> dict[str, Any]:
 
     has_selection = builder["s_id"] is not None
     has_status = builder["s_status"] is not None
-    is_ok_status = builder["s_status"] == b"OK"
+    is_ok_status = to_str(builder["s_status"]) == "OK"
 
     if has_selection:
-        content_type = builder["s_content_type"].decode("utf-8")
-        data["s_id"] = builder["s_id"].decode("utf-8")
+        content_type = to_str(builder["s_content_type"])
+        data["s_id"] = to_str(builder["s_id"])
         data["s_updated_at"] = logic_util.wp10_timestamp_to_unix(
             builder["s_updated_at"]
         )
         data["s_content_type"] = content_type
         data["s_extension"] = CONTENT_TYPE_TO_EXT.get(content_type, "???")
         if has_status:
-            data["s_status"] = builder["s_status"].decode("utf-8")
+            data["s_status"] = to_str(builder["s_status"])
 
         if is_ok_status or not has_status:
-            data["s_url"] = latest_url_for(
-                builder["b_id"].decode("utf-8"), content_type
-            )
+            data["s_url"] = latest_url_for(to_str(builder["b_id"]), content_type)
 
     return data
 
@@ -1400,12 +1363,12 @@ def _get_zimfile_data(builder: dict[str, Any]) -> dict[str, Any]:
 
     has_selection = builder["s_id"] is not None
     has_zim = builder["z_id"] is not None
-    is_zim_ready = builder["z_status"] == b"FILE_READY"
+    is_zim_ready = to_str(builder["z_status"]) == "FILE_READY"
 
     if has_selection:
         if has_zim:
-            content_type = builder["s_content_type"].decode("utf-8")
-            data["z_status"] = builder["z_status"].decode("utf-8")
+            content_type = to_str(builder["s_content_type"])
+            data["z_status"] = to_str(builder["z_status"])
             if builder["z_updated_at"] is not None:
                 data["z_updated_at"] = logic_util.wp10_timestamp_to_unix(
                     builder["z_updated_at"]
@@ -1415,9 +1378,7 @@ def _get_zimfile_data(builder: dict[str, Any]) -> dict[str, Any]:
                     data["z_updated_at"]
                 )
             if content_type == "text/tab-separated-values" and is_zim_ready:
-                data["z_url"] = local_url_for_latest_zim(
-                    builder["b_id"].decode("utf-8")
-                )
+                data["z_url"] = local_url_for_latest_zim(to_str(builder["b_id"]))
         else:
             data["z_status"] = "NOT_REQUESTED"
 
@@ -1449,7 +1410,7 @@ def _annotate_failed_references(
     tsv_status_by_id = {
         row["id"]: row["s_status"]
         for db_row, row in zip(db_rows, rows)
-        if db_row["s_content_type"] == b"text/tab-separated-values"
+        if to_str(db_row["s_content_type"]) == "text/tab-separated-values"
     }
     for db_row, row in zip(db_rows, rows):
         if logic_util.as_text(db_row["b_model"]) not in META_BUILDER_MODELS:
