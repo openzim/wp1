@@ -424,6 +424,7 @@ def pageview_components(lines: Iterable[bytes]) -> Generator[Pageview, None, Non
 
 
 def reset_missing_articles_pageviews(wp10db: "Connection[Cursor]", lang: str):
+    """Zero the views of pages with none staged. Commit is left to the caller."""
     with wp10db.cursor() as cursor:
         cursor.execute(
             """
@@ -437,11 +438,13 @@ def reset_missing_articles_pageviews(wp10db: "Connection[Cursor]", lang: str):
             """,
             (lang,),
         )
-    wp10db.commit()
 
 
 def delete_non_current_page_scores(wp10db: "Connection[Cursor]", lang: str):
-    """Remove rows that are not part of this run's page set."""
+    """Remove rows that are not part of this run's page set.
+
+    Commit is left to the caller.
+    """
     with wp10db.cursor() as cursor:
         cursor.execute(
             """
@@ -455,7 +458,6 @@ def delete_non_current_page_scores(wp10db: "Connection[Cursor]", lang: str):
             """,
             (lang,),
         )
-    wp10db.commit()
 
 
 def page_titles(wikidb: "Connection[Cursor]", page_ids: list[int]) -> dict[int, str]:
@@ -629,7 +631,7 @@ def insert_temp_pagescores(
 
 
 def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
-    """Copy the staged pageviews into page_scores."""
+    """Copy the staged pageviews into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_views)
         SELECT tp_lang, tp_page_id, tp_article, tp_views
@@ -639,7 +641,6 @@ def swap_temp_pageviews_to_scores(wp10db: "Connection[Cursor]"):
             ps_views = VALUES(ps_views);"""
     with wp10db.cursor() as cursor:
         cursor.execute(statement)
-        wp10db.commit()
 
 
 def fold_redirect_metrics(wp10db: "Connection[Cursor]"):
@@ -674,7 +675,7 @@ def fold_redirect_metrics(wp10db: "Connection[Cursor]"):
 
 
 def swap_temp_pagesize_to_scores(wp10db: "Connection[Cursor]"):
-    """Copy the staged page sizes into page_scores."""
+    """Copy the staged page sizes into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_size)
         SELECT tp_lang, tp_page_id, tp_article, tp_size
@@ -684,11 +685,10 @@ def swap_temp_pagesize_to_scores(wp10db: "Connection[Cursor]"):
             ps_size = VALUES(ps_size);"""
     with wp10db.cursor() as cursor:
         cursor.execute(statement)
-        wp10db.commit()
 
 
 def swap_temp_pagelinks_to_scores(wp10db: "Connection[Cursor]"):
-    """Copy the staged page links into page_scores."""
+    """Copy the staged page links into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_links)
         SELECT tp_lang, tp_page_id, tp_article, tp_links
@@ -698,11 +698,13 @@ def swap_temp_pagelinks_to_scores(wp10db: "Connection[Cursor]"):
             ps_links = VALUES(ps_links);"""
     with wp10db.cursor() as cursor:
         cursor.execute(statement)
-        wp10db.commit()
 
 
 def swap_temp_pagelanglinks_to_scores(wp10db: "Connection[Cursor]"):
-    """Copy the staged language links into page_scores."""
+    """Copy the staged language links into page_scores.
+
+    Commit is left to the caller.
+    """
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_lang_links)
         SELECT tp_lang, tp_page_id, tp_article, tp_lang_links
@@ -712,11 +714,10 @@ def swap_temp_pagelanglinks_to_scores(wp10db: "Connection[Cursor]"):
             ps_lang_links = VALUES(ps_lang_links);"""
     with wp10db.cursor() as cursor:
         cursor.execute(statement)
-        wp10db.commit()
 
 
 def swap_temp_pagescores_to_scores(wp10db: "Connection[Cursor]"):
-    """Copy the staged scores into page_scores."""
+    """Copy the staged scores into page_scores. Commit is left to the caller."""
     statement = """INSERT INTO page_scores
             (ps_lang, ps_page_id, ps_article, ps_score)
         SELECT tp_lang, tp_page_id, tp_article, tp_score
@@ -726,7 +727,6 @@ def swap_temp_pagescores_to_scores(wp10db: "Connection[Cursor]"):
             ps_score = VALUES(ps_score);"""
     with wp10db.cursor() as cursor:
         cursor.execute(statement)
-        wp10db.commit()
 
 
 def truncate_temp_pageviews(wp10db: "Connection[Cursor]"):
@@ -766,16 +766,27 @@ def truncate_temp_pagescores(wp10db: "Connection[Cursor]"):
 
 
 def finalize_page_scores(wp10db: "Connection[Cursor]", lang: str):
-    """Apply the staged metrics and enforce the current-run page set."""
-    logger.debug("Swapping data from the temp tables to the page_scores table")
-    swap_temp_pageviews_to_scores(wp10db)
-    swap_temp_pagesize_to_scores(wp10db)
-    swap_temp_pagelinks_to_scores(wp10db)
-    swap_temp_pagelanglinks_to_scores(wp10db)
-    swap_temp_pagescores_to_scores(wp10db)
+    """Apply the staged metrics and enforce the current-run page set.
 
-    delete_non_current_page_scores(wp10db, lang)
-    reset_missing_articles_pageviews(wp10db, lang)
+    Every change to page_scores is made in one transaction, so readers see the
+    language's previous scores or its new ones, never a mix; on any error the
+    whole swap is rolled back. The staging tables are emptied only after the
+    commit: TRUNCATE commits implicitly.
+    """
+    logger.debug("Swapping data from the temp tables to the page_scores table")
+    try:
+        swap_temp_pageviews_to_scores(wp10db)
+        swap_temp_pagesize_to_scores(wp10db)
+        swap_temp_pagelinks_to_scores(wp10db)
+        swap_temp_pagelanglinks_to_scores(wp10db)
+        swap_temp_pagescores_to_scores(wp10db)
+
+        delete_non_current_page_scores(wp10db, lang)
+        reset_missing_articles_pageviews(wp10db, lang)
+        wp10db.commit()
+    except BaseException:
+        wp10db.rollback()
+        raise
 
     truncate_temp_pageviews(wp10db)
     truncate_temp_redirects(wp10db)

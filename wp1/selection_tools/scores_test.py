@@ -740,6 +740,54 @@ class ScoresTest(BaseCombinedDbTest):
             cursor.execute("SELECT * FROM page_scores WHERE ps_page_id = 5678")
             self.assertIsNotNone(cursor.fetchone())
 
+    def test_finalize_page_scores_rolls_back_on_error(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores"
+                " (ps_lang, ps_article, ps_page_id, ps_views, ps_size, ps_score)"
+                ' VALUES ("en", "Old_Article", 999, 900, 10, 50),'
+                ' ("en", "Current_Article", 1234, 1, 1, 1)'
+            )
+            cursor.execute(
+                "INSERT INTO temp_pagesize (tp_lang, tp_article, tp_page_id, tp_size)"
+                'VALUES ("en", "Current_Article", 1234, 4096)'
+            )
+            cursor.execute(
+                "INSERT INTO temp_pagescores (tp_lang, tp_article, tp_page_id, tp_score)"
+                'VALUES ("en", "Current_Article", 1234, 555)'
+            )
+        self.wp10db.commit()
+
+        # The last step of the swap fails, after every upsert and the delete.
+        with patch(
+            "wp1.selection_tools.scores.reset_missing_articles_pageviews",
+            side_effect=pymysql.err.OperationalError(2013, "Lost connection"),
+        ):
+            with self.assertRaises(pymysql.err.OperationalError):
+                scores.finalize_page_scores(self.wp10db, "en")
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT ps_page_id, ps_views, ps_size, ps_score FROM page_scores"
+            )
+            actual = {r["ps_page_id"]: r for r in cursor.fetchall()}
+            cursor.execute("SELECT COUNT(*) AS cnt FROM temp_pagesize")
+            staged = cursor.fetchone()["cnt"]
+        # page_scores is as it was, and the staged rows are kept for a retry.
+        self.assertEqual(
+            {
+                999: {
+                    "ps_page_id": 999,
+                    "ps_views": 900,
+                    "ps_size": 10,
+                    "ps_score": 50,
+                },
+                1234: {"ps_page_id": 1234, "ps_views": 1, "ps_size": 1, "ps_score": 1},
+            },
+            actual,
+        )
+        self.assertEqual(1, staged)
+
     def test_finalize_page_scores(self):
         with self.wp10db.cursor() as cursor:
             cursor.execute(
