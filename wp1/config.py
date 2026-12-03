@@ -363,6 +363,16 @@ class Settings:
         section="Zimfarm",
         required_in_production=True,
     )
+    ZIMFARM_UI_URL: str | None = _field(
+        None,
+        section="Zimfarm",
+        commented=True,
+        help=(
+            "Base URL of the Zim Farm web UI, e.g. https://farm.openzim.org.\n"
+            "When set, failed ZIM tasks link to the task's pipeline page there\n"
+            "instead of the raw API response."
+        ),
+    )
     ZIMFARM_AUTH_MODE: str = _field(
         "local",
         section="Zimfarm",
