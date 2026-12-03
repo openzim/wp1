@@ -326,6 +326,50 @@ class ScoresTest(BaseCombinedDbTest):
             self.assertEqual(result["ps_page_id"], 1234)
             self.assertEqual(result["ps_views"], 0)
 
+    def views_by_page(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("SELECT ps_lang, ps_page_id, ps_views FROM page_scores")
+            return {
+                (row["ps_lang"], row["ps_page_id"]): row["ps_views"]
+                for row in cursor.fetchall()
+            }
+
+    def test_reset_missing_articles_pageviews_same_title_other_lang(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_article, ps_page_id, ps_views)"
+                """VALUES
+        ("en", "Paris", 1234, 100),
+        ("fr", "Paris", 5678, 200)"""
+            )
+            cursor.execute(
+                "INSERT INTO temp_pageviews (tp_lang, tp_article, tp_page_id, tp_views)"
+                'VALUES ("en", "Paris", 1234, 100)'
+            )
+
+        scores.reset_missing_articles_pageviews(self.wp10db)
+
+        self.assertEqual({(b"en", 1234): 100, (b"fr", 5678): 0}, self.views_by_page())
+
+    def test_reset_missing_articles_pageviews_recreated_page(self):
+        # The page was deleted and created again under the same title, with a
+        # new page id.
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_article, ps_page_id, ps_views)"
+                """VALUES
+        ("en", "Statue_of_Liberty", 1234, 100),
+        ("en", "Statue_of_Liberty", 4321, 50)"""
+            )
+            cursor.execute(
+                "INSERT INTO temp_pageviews (tp_lang, tp_article, tp_page_id, tp_views)"
+                'VALUES ("en", "Statue_of_Liberty", 4321, 50)'
+            )
+
+        scores.reset_missing_articles_pageviews(self.wp10db)
+
+        self.assertEqual({(b"en", 1234): 0, (b"en", 4321): 50}, self.views_by_page())
+
     def test_insert_temp_pageviews(self):
         scores.insert_temp_pageviews(
             self.wp10db, "en", [(1234, "Statue_of_Liberty", 100)]

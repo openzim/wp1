@@ -175,9 +175,10 @@ def reset_missing_articles_pageviews(wp10db):
         cursor.execute("""
       UPDATE page_scores
       LEFT JOIN temp_pageviews
-      ON page_scores.ps_article = temp_pageviews.tp_article
+      ON page_scores.ps_lang = temp_pageviews.tp_lang
+        AND page_scores.ps_page_id = temp_pageviews.tp_page_id
       SET page_scores.ps_views = 0
-      WHERE temp_pageviews.tp_article IS NULL;
+      WHERE temp_pageviews.tp_page_id IS NULL;
       """)
     wp10db.commit()
 
