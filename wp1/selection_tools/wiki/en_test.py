@@ -38,23 +38,23 @@ class BuildProjectsListTest(unittest.TestCase):
             {"Tank": 500, "Berlin": 900, "Rhine": 500, "Paris": 700},
             [
                 (
+                    "Rhine",
+                    "Germany=B-Class:High-Class",
+                    "Germany=Category-Class:NA-Class",
+                ),
+                (
                     "Tank",
                     "Germany=C-Class:Mid-Class",
                     "Military/History=B-Class:Top-Class",
                 ),
                 ("Berlin", "Germany=GA-Class:Top-Class"),
-                (
-                    "Rhine",
-                    "Germany=B-Class:High-Class",
-                    "Germany=Category-Class:NA-Class",
-                ),
                 ("Paris", "France=B-Class:Top-Class"),
             ],
         )
 
         self.assertEqual(
             {
-                # By score, equal scores in all.tsv order, each title once.
+                # By score, equal scores by title descending, each title once.
                 "Germany.tsv": ["Berlin", "Tank", "Rhine"],
                 "Military_History.tsv": ["Tank"],
                 "France.tsv": ["Paris"],

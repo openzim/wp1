@@ -39,8 +39,9 @@ def build_projects_list(
                 entries_by_file[project.replace("/", "_") + ".tsv"].append(entry)
 
     for name, entries in entries_by_file.items():
-        # Stable, so equal scores keep the order of all.tsv.
-        entries.sort(key=lambda entry: entry.score, reverse=True)
+        # By score, then by title, both descending, as the Perl's
+        # "sort -k2 -n -r" ordered equal scores.
+        entries.sort(key=lambda entry: (entry.score, entry.title), reverse=True)
         titles = [entry.title for entry in dict.fromkeys(entries)]
         (projects_dir / name).write_text("\n".join(titles) + "\n", encoding="utf-8")
 

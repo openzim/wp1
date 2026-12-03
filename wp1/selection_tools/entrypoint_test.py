@@ -1,3 +1,5 @@
+import pathlib
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -135,6 +137,56 @@ class EntrypointTest(BaseWpOneDbTest):
             ),
             actual[0].ratings,
         )
+
+    def test_fetch_page_scores_and_ratings_page_id_order(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_score)"
+                ' VALUES ("en", 3, "Gamma", 900), ("en", 1, "Alpha", 100),'
+                ' ("en", 2, "Beta", 500)'
+            )
+
+        actual = entrypoint.fetch_page_scores_and_ratings_from_db(
+            self.wp10db, "en", with_ratings=True
+        )
+
+        self.assertEqual([1, 2, 3], [row.page_id for row in actual])
+
+    def test_fetch_page_scores_ties_by_title_descending(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_score)"
+                ' VALUES ("en", 1, "Aaa", 100), ("en", 2, "Zzz", 100),'
+                ' ("en", 3, "Mmm", 100), ("en", 4, "Bbb", 200)'
+            )
+
+        actual = entrypoint.fetch_page_scores_from_db(self.wp10db, "en")
+
+        self.assertEqual(["Bbb", "Zzz", "Mmm", "Aaa"], [row.article for row in actual])
+
+
+class BuildTopSelectionsTest(unittest.TestCase):
+    def _tops(self, n):
+        """Build the tops for a scores.tsv of n pages, by file name."""
+        d = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (d / "scores.tsv").write_text(
+            "".join(f"Page_{i}\t{n - i}\n" for i in range(n)), encoding="utf-8"
+        )
+
+        entrypoint.build_top_selections(d / "scores.tsv", d / "tops")
+
+        return {p.name: p.read_text().split() for p in (d / "tops").iterdir()}
+
+    def test_largest_tier_dropped(self):
+        # 600 pages fill the 10 to 500 tiers; as in the Perl, 500 is dropped.
+        actual = self._tops(600)
+
+        self.assertEqual(["10.tsv", "100.tsv", "50.tsv"], sorted(actual))
+        self.assertEqual([f"Page_{i}" for i in range(50)], actual["50.tsv"])
+
+    def test_too_few_pages(self):
+        self.assertEqual({}, self._tops(10))
+        self.assertEqual({}, self._tops(11))
 
 
 LANGS = [WikiLang("English", "en", 7000000), WikiLang("French", "fr", 2700000)]

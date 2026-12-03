@@ -143,12 +143,17 @@ def fetch_pageviews_from_db(
 def fetch_page_scores_from_db(
     wp10db: "Connection[Cursor]", lang_code: str
 ) -> Generator[PageScore, None, None]:
-    """Fetch scores data from thte page_scores table"""
+    """Fetch scores data from the page_scores table.
+
+    Equal scores are ordered by title, descending, as the Perl's
+    "sort -k2 -n -r" ordered them, so the tops cut the same pages every run.
+    idx_page_scores_lang_score covers this order.
+    """
     stmt = """
     SELECT ps_page_id, ps_article, ps_links, ps_lang_links, ps_views, ps_score
     FROM page_scores
     WHERE ps_lang = %s
-    ORDER BY ps_score DESC
+    ORDER BY ps_score DESC, ps_article DESC
     """
     with wp10db.cursor() as cursor:
         cursor.execute(stmt, (lang_code,))
@@ -281,24 +286,26 @@ def fetch_page_scores_and_ratings_from_db(
     """Fetch page scores, and for enwiki the project ratings, from database.
 
     The ratings table holds English Wikipedia's assessments only, so for any
-    other wiki a title match would attach another article's ratings.
+    other wiki a title match would attach another article's ratings. Rows come
+    in page id order, as the Perl's merge_lists.pl wrote them.
     """
-    # Ratings are joined with tabs: project names can contain commas.
+    # Ratings are joined with tabs: project names can contain commas. Read per
+    # page by a subquery, so the rows stream in primary key order with no
+    # grouping or sort.
     ratings_select = (
-        "GROUP_CONCAT(CONCAT(r_project, '=', r_quality, ':', r_importance)"
-        " ORDER BY r_project, r_namespace SEPARATOR '\t')"
+        """(SELECT GROUP_CONCAT(
+               CONCAT(r_project, '=', r_quality, ':', r_importance)
+               ORDER BY r_project, r_namespace SEPARATOR '\t')
+           FROM ratings WHERE r_article = ps_article)"""
         if with_ratings
         else "NULL"
     )
-    ratings_join = "LEFT JOIN ratings ON ps_article = r_article" if with_ratings else ""
     stmt = f"""
     SELECT ps_article, ps_page_id, ps_size, ps_links, ps_lang_links, ps_views,
            {ratings_select} AS ratings_str
     FROM page_scores
-    {ratings_join}
     WHERE ps_lang = %s
-    GROUP BY ps_page_id, ps_article, ps_size, ps_links, ps_lang_links, ps_views
-    ORDER BY ps_score DESC
+    ORDER BY ps_page_id
     """
     with wp10db.cursor() as cursor:
         cursor.execute(stmt, (lang_code,))
@@ -328,13 +335,16 @@ def build_top_selections(scores_fp: pathlib.Path, tops_dir: pathlib.Path) -> Non
                 titles.append(line.split("\t", 1)[0])
             total += 1
 
-    for top in tops:
-        if total > top:
-            (tops_dir / f"{top}.tsv").write_text(
-                "\n".join(titles[:top]) + "\n", encoding="utf-8"
-            )
-        else:
-            break
+    # As the Perl did: a tier is written when the wiki has more pages than it,
+    # and unless the wiki outgrows every tier, the largest one written is
+    # dropped again, so a list is never the whole wiki or close to it.
+    written = [top for top in tops if total > top]
+    if len(written) < len(tops):
+        written = written[:-1]
+    for top in written:
+        (tops_dir / f"{top}.tsv").write_text(
+            "\n".join(titles[:top]) + "\n", encoding="utf-8"
+        )
 
 
 def _zip_file(fp: pathlib.Path) -> None:
@@ -540,7 +550,8 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
         logger.info("Gathering WP1 ratings...")
         readme_lines.append("ratings.tsv: page_title project quality importance\n")
         with ratings_tsv_fp.open("w", encoding="utf-8") as f:
-            write_tsv_rows_to_file(f, fetch_ratings_from_db(wp10db))
+            # The Perl dumped this file with the mysql client, which writes NULL.
+            write_tsv_rows_to_file(f, fetch_ratings_from_db(wp10db), null_value="NULL")
 
     ######################################################################
     # GATHER VITAL ARTICLES FOR WPEN                                     #

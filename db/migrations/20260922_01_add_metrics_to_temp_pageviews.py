@@ -14,8 +14,10 @@ steps = [
         "ALTER TABLE page_scores  ADD COLUMN ps_size INTEGER DEFAULT 0",
         "ALTER TABLE page_scores  DROP COLUMN ps_size",
     ),
+    # Covers scores.tsv's order, equal scores broken by title, without a sort.
     step(
-        "CREATE INDEX idx_page_scores_lang_score ON page_scores(ps_lang, ps_score DESC)",
+        "CREATE INDEX idx_page_scores_lang_score"
+        " ON page_scores(ps_lang, ps_score DESC, ps_article DESC)",
         "DROP INDEX idx_page_scores_lang_score ON page_scores",
     ),
     step(

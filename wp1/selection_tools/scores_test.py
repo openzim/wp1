@@ -819,3 +819,13 @@ class ScoresTest(BaseCombinedDbTest):
             actual = {r["tp_page_id"]: r["tp_views"] for r in cursor.fetchall()}
         # Only the direct redirect's views reach the page.
         self.assertEqual({100: 1200}, actual)
+
+    def test_external_importance_rounds_as_perl(self):
+        # The Perl's log(v) / log(10) is a hair under 3 and 6 for 1000 and
+        # 1000000, so those score 299 and 599; 100000 comes out exact.
+        cases = {1000: 299, 100_000: 500, 1_000_000: 599}
+        for views, expected in cases.items():
+            with self.subTest(views=views):
+                self.assertEqual(
+                    expected, scores._compute_external_importance(1, 1, views)
+                )
