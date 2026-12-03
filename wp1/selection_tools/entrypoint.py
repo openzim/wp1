@@ -3,6 +3,7 @@ import sys
 import time
 from collections.abc import Generator
 from wp1 import app_logging
+import shlex
 import subprocess
 from concurrent.futures import as_completed
 from concurrent.futures.process import ProcessPoolExecutor
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
 
 from typing import NamedTuple
 
+from wp1.exceptions import Wp1Error
 from wp1.time import get_current_datetime
 
 logger = logging.getLogger(__name__)
@@ -389,9 +391,58 @@ def _parse_remote_config(text: str) -> RemoteConfig:
     return RemoteConfig(host=host, port=port, path=path)
 
 
-def _upload_dir(base_dir: pathlib.Path) -> None:
-    remote = (BASE_DIR / "remote").read_text(encoding="utf-8").strip()
-    config = _parse_remote_config(remote)
+# Attempts at the upload alone, waiting 1, 2, then 3 minutes between them.
+UPLOAD_ATTEMPTS = 4
+# BatchMode: fail instead of prompting for a password under cron. The rest
+# stop a connection that cannot be made, or that stalls, from hanging the run.
+_SSH_OPTIONS = [
+    "-o",
+    "StrictHostKeyChecking=no",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=30",
+    "-o",
+    "ServerAliveInterval=30",
+    "-o",
+    "ServerAliveCountMax=4",
+]
+
+
+def check_upload_target() -> RemoteConfig:
+    """Read the upload target and check it can be reached, before any build.
+
+    A build takes hours and its upload comes last, so a missing `remote` file,
+    a rejected key or a missing directory is caught here instead.
+    """
+    remote_fp = BASE_DIR / "remote"
+    try:
+        config = _parse_remote_config(remote_fp.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise Wp1Error(f"Upload target file {remote_fp} does not exist") from None
+
+    result = subprocess.run(
+        [
+            "ssh",
+            "-p",
+            config.port,
+            *_SSH_OPTIONS,
+            config.host,
+            f"test -d {shlex.quote(config.path)}",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        reason = result.stderr.strip() or "the directory does not exist"
+        raise Wp1Error(
+            f"Cannot upload to {config.host}:{config.path} on port {config.port}:"
+            f" {reason}"
+        )
+    return config
+
+
+def _upload_dir(base_dir: pathlib.Path, config: RemoteConfig) -> None:
     logger.info(f"Uploading {base_dir} to {config.host} on port {config.port}")
 
     for name in ("customs.zip", "tops.zip", "projects.zip"):
@@ -402,22 +453,33 @@ def _upload_dir(base_dir: pathlib.Path) -> None:
                 check=True,
             )
 
-    subprocess.run(
-        [
-            "scp",
-            "-P",
-            config.port,
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-r",
-            str(base_dir),
-            f"{config.host}:{config.path}",
-        ],
-        check=True,
-    )
+    # Only the copy is retried: a failure here must not redo the whole build.
+    for attempt in range(1, UPLOAD_ATTEMPTS + 1):
+        try:
+            subprocess.run(
+                [
+                    "scp",
+                    "-P",
+                    config.port,
+                    *_SSH_OPTIONS,
+                    "-r",
+                    str(base_dir),
+                    f"{config.host}:{config.path}",
+                ],
+                check=True,
+            )
+            return
+        except subprocess.CalledProcessError:
+            if attempt == UPLOAD_ATTEMPTS:
+                raise
+            logger.warning(
+                "Upload of %s failed (attempt %d), retrying", base_dir, attempt
+            )
+            time.sleep(60 * attempt)
 
 
 def build_selections(lang_code: str, data_dir: pathlib.Path):
+    upload_target = check_upload_target()
     wikidb = wikilang_db.connect(lang_code)
     wp10db = wp10_connect()
     wikidb.ping()
@@ -695,7 +757,7 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     ######################################################################
     # UPLOAD to wp1.kiwix.org                                            #
     ######################################################################
-    _upload_dir(lang_dir)
+    _upload_dir(lang_dir, upload_target)
 
     ######################################################################
     # CLEAN DIRECTORY                                                    #
@@ -733,7 +795,9 @@ def build_all_selections(
 
     Returns the codes of the languages that could not be built.
     """
-    # Every build needs the pageview dump, so a run without it ends here.
+    # Every build uploads its lists and needs the pageview dump, so a run
+    # without either ends here.
+    check_upload_target()
     prepare_pageviews()
 
     failed: list[str] = []

@@ -1,10 +1,11 @@
 import pathlib
 import tempfile
 import unittest
-from unittest.mock import patch
+import subprocess
+from unittest.mock import call, patch
 
 from wp1.base_db_test import BaseWpOneDbTest
-from wp1.exceptions import Wp1ScoreProcessingError
+from wp1.exceptions import Wp1Error, Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
 from wp1.selection_tools.models import ArticleRating, WikiLang
 
@@ -230,6 +231,23 @@ LANGS = [WikiLang("English", "en", 7000000), WikiLang("French", "fr", 2700000)]
 @patch("wp1.selection_tools.entrypoint.build_selections")
 @patch("wp1.selection_tools.entrypoint.prepare_pageviews")
 class BuildAllSelectionsTest(unittest.TestCase):
+    def setUp(self):
+        self.mock_check = self.enterContext(
+            patch("wp1.selection_tools.entrypoint.check_upload_target")
+        )
+
+    def test_upload_target_unusable(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        self.mock_check.side_effect = Wp1Error("Cannot upload")
+
+        with self.assertRaises(Wp1Error):
+            entrypoint.build_all_selections()
+
+        # Checked before the dump is downloaded, and before any build.
+        mock_prepare.assert_not_called()
+        mock_build.assert_not_called()
+
     def test_dump_unavailable(self, mock_prepare, mock_build, mock_langs, mock_sleep):
         mock_prepare.side_effect = Wp1ScoreProcessingError("truncated")
 
@@ -267,6 +285,70 @@ class BuildAllSelectionsTest(unittest.TestCase):
         self.assertEqual(
             ["en", "en", "fr"], [call.args[0] for call in mock_build.call_args_list]
         )
+
+
+REMOTE = entrypoint.RemoteConfig("upload.example.org", "2222", "/srv/wp1")
+
+
+@patch("wp1.selection_tools.entrypoint.subprocess.run")
+class CheckUploadTargetTest(unittest.TestCase):
+    def setUp(self):
+        self.base_dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(
+            patch("wp1.selection_tools.entrypoint.BASE_DIR", self.base_dir)
+        )
+
+    def test_reachable(self, mock_run):
+        (self.base_dir / "remote").write_text("upload.example.org:2222:/srv/wp1\n")
+        mock_run.return_value = subprocess.CompletedProcess([], 0, "", "")
+
+        actual = entrypoint.check_upload_target()
+
+        self.assertEqual(REMOTE, actual)
+        args = mock_run.call_args.args[0]
+        self.assertEqual(["ssh", "-p", "2222"], args[:3])
+        self.assertIn("BatchMode=yes", args)
+        self.assertEqual(["upload.example.org", "test -d /srv/wp1"], args[-2:])
+
+    def test_no_remote_file(self, mock_run):
+        with self.assertRaises(Wp1Error):
+            entrypoint.check_upload_target()
+
+        mock_run.assert_not_called()
+
+    def test_unreachable(self, mock_run):
+        (self.base_dir / "remote").write_text("upload.example.org::/srv/wp1\n")
+        mock_run.return_value = subprocess.CompletedProcess(
+            [], 255, "", "Permission denied (publickey)."
+        )
+
+        with self.assertRaisesRegex(Wp1Error, "Permission denied"):
+            entrypoint.check_upload_target()
+
+
+@patch("wp1.selection_tools.entrypoint.time.sleep")
+@patch("wp1.selection_tools.entrypoint.subprocess.run")
+class UploadDirTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_retries_the_copy_alone(self, mock_run, mock_sleep):
+        failed = subprocess.CalledProcessError(1, "scp")
+        mock_run.side_effect = [failed, failed, None]
+
+        entrypoint._upload_dir(self.dir, REMOTE)
+
+        self.assertEqual(3, mock_run.call_count)
+        self.assertEqual("scp", mock_run.call_args.args[0][0])
+        self.assertEqual([call(60), call(120)], mock_sleep.call_args_list)
+
+    def test_gives_up(self, mock_run, mock_sleep):
+        mock_run.side_effect = subprocess.CalledProcessError(1, "scp")
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            entrypoint._upload_dir(self.dir, REMOTE)
+
+        self.assertEqual(entrypoint.UPLOAD_ATTEMPTS, mock_run.call_count)
 
 
 class MainTest(unittest.TestCase):
