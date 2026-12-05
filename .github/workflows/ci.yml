@@ -151,6 +151,14 @@ jobs:
       - name: Install Javascript dependencies
         run: cd wp1-frontend && pnpm install --frozen-lockfile
 
+      # Component tests mount single components on their own Vite dev
+      # server, which uses port 5173 too, so run them before the e2e server
+      # below takes that port.
+      - name: Run frontend component tests
+        run: |
+          cd wp1-frontend
+          pnpm exec cypress run --component
+
       # The Cypress tests are hermetic: every API call is stubbed with
       # cy.intercept, so no backend services are needed — just the built
       # frontend bundle, served on port 5173.
