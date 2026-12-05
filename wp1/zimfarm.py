@@ -246,6 +246,18 @@ def get_zimfarm_url():
     return url
 
 
+def task_page_url(task_id):
+    """Returns a URL where a user can inspect the given Zimfarm task.
+
+    Points to the task's page in the Zimfarm web UI when ZIMFARM_UI_URL is
+    configured, otherwise falls back to the task's API endpoint.
+    """
+    ui_url = get_settings().ZIMFARM_UI_URL
+    if ui_url:
+        return "%s/pipeline/%s" % (ui_url.rstrip("/"), task_id)
+    return "%s/tasks/%s" % (get_zimfarm_url(), task_id)
+
+
 def get_webhook_url():
     settings = get_settings()
     token = settings.ZIMFARM_HOOK_TOKEN
