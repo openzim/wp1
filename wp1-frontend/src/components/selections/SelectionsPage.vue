@@ -352,6 +352,13 @@ import {
   zimPagePath,
 } from '../../lib/selections.js';
 
+// Most selections finish materializing within a second or two, so check
+// back quickly at first, then back off for the slow ones.
+const PENDING_POLL_MIN_MS = 1000;
+const PENDING_POLL_MAX_MS = 20000;
+// Pending/outdated ZIMs take much longer to build.
+const ZIM_POLL_MS = 300000;
+
 export default {
   name: 'SelectionsPage',
   components: { SelectionDetail, SelectionsNullState, StatusDot },
@@ -362,6 +369,13 @@ export default {
       query: '',
       statusFilter: 'all',
       pollId: null,
+      // Delay before the next check while selections are materializing;
+      // doubles after each check, up to PENDING_POLL_MAX_MS.
+      pendingPollDelayMs: PENDING_POLL_MIN_MS,
+      // What the last successful load was waiting on, so a failed load
+      // keeps polling the same way.
+      hasPendingSelections: false,
+      hasPendingZim: false,
       loadError: false,
       // True while the detail pane has an open field with unsaved changes.
       dirtyEdit: false,
@@ -460,6 +474,7 @@ export default {
   beforeUnmount: function () {
     document.removeEventListener('keydown', this.onKeydown);
     this.mdQuery.removeEventListener('change', this.autoSelectFirst);
+    this.isUnmounted = true;
     this.stopProgressPolling();
   },
   watch: {
@@ -551,7 +566,13 @@ export default {
         this.$router.replace(`/selections/user/${item.id}`);
       }
     },
-    getLists: async function () {
+    // Loads on mount, on retry and after the user changes something, so
+    // a change the user just made is picked up quickly again.
+    getLists: function () {
+      this.pendingPollDelayMs = PENDING_POLL_MIN_MS;
+      return this.loadLists();
+    },
+    loadLists: async function () {
       this.loadError = false;
       let response = null;
       try {
@@ -565,11 +586,13 @@ export default {
       } catch (e) {
         this.loadError = true;
         this.loaded = true;
+        this.scheduleProgressPoll();
         return;
       }
       if (!response.ok) {
         this.loadError = true;
         this.loaded = true;
+        this.scheduleProgressPoll();
         return;
       }
       const data = await response.json();
@@ -578,35 +601,50 @@ export default {
 
       this.autoSelectFirst();
 
-      // Poll while anything is in flight: materializing selections every
-      // 20s, pending/outdated ZIMs every 5 minutes (parity with the old
-      // MyLists page).
-      let hasPendingSelections = false;
-      let hasPendingZim = false;
+      // Poll while anything is in flight: materializing selections with a
+      // backoff from 1s up to 20s, pending/outdated ZIMs every 5 minutes.
+      this.hasPendingSelections = false;
+      this.hasPendingZim = false;
       this.list.forEach((item) => {
         if (selectionIsPending(item) && !selectionHasError(item)) {
-          hasPendingSelections = true;
+          this.hasPendingSelections = true;
         }
         if (item.s_status === 'OK' && item.z_status === 'REQUESTED') {
-          hasPendingZim = true;
+          this.hasPendingZim = true;
         }
         if (item.z_updated_at && item.z_updated_at < item.s_updated_at) {
-          hasPendingZim = true;
+          this.hasPendingZim = true;
         }
       });
-      const pollTimeoutMs = hasPendingSelections
-        ? 20000
-        : hasPendingZim
-        ? 300000
-        : 0;
+      this.scheduleProgressPoll();
+    },
+    scheduleProgressPoll: function () {
       this.stopProgressPolling();
-      if (pollTimeoutMs) {
-        this.pollId = setInterval(() => this.getLists(), pollTimeoutMs);
+      // A load still in flight when the page is left must not restart
+      // polling for a page that no longer exists.
+      if (this.isUnmounted) {
+        return;
+      }
+      let delayMs = 0;
+      if (this.hasPendingSelections) {
+        delayMs = this.pendingPollDelayMs;
+        this.pendingPollDelayMs = Math.min(delayMs * 2, PENDING_POLL_MAX_MS);
+      } else {
+        this.pendingPollDelayMs = PENDING_POLL_MIN_MS;
+        if (this.hasPendingZim) {
+          delayMs = ZIM_POLL_MS;
+        }
+      }
+      if (delayMs) {
+        this.pollId = setTimeout(() => {
+          this.pollId = null;
+          this.loadLists();
+        }, delayMs);
       }
     },
     stopProgressPolling: function () {
       if (this.pollId) {
-        clearInterval(this.pollId);
+        clearTimeout(this.pollId);
         this.pollId = null;
       }
     },
