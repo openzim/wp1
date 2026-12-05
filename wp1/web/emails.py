@@ -1,6 +1,8 @@
 import requests
 import logging
 
+import attr
+
 from wp1 import zimfarm
 from wp1.config import get_settings
 from wp1.logic import zim_schedules
@@ -122,7 +124,13 @@ def _send_email(email_data):
 
 def respond_to_zim_task_completed(wp10db, zim_file: ZimTask, zim_schedule: ZimSchedule):
     """Handles a completed ZIM task by decrementing generations and notifying the user."""
-    zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id)
+    if zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id):
+        # Mirror the decrement so the email doesn't announce another
+        # generation after the last one.
+        zim_schedule = attr.evolve(
+            zim_schedule,
+            s_remaining_generations=zim_schedule.s_remaining_generations - 1,
+        )
     if (
         zim_schedule.s_email is not None
         and zim_schedule.s_email_confirmation_token is None
