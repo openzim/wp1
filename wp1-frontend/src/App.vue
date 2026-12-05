@@ -90,6 +90,7 @@ export default {
   data: function () {
     return {
       username: null,
+      identifyCheck: 0,
       loginInitiateUrl: `${import.meta.env.VITE_API_URL}/oauth/initiate`,
       navItems: [
         { to: '/', label: 'Projects', prefix: null },
@@ -130,33 +131,56 @@ export default {
       loginStore.isLoggedIn = false;
       this.$router.push({ path: `/` });
     },
+    // Checks the session on load, on every navigation and whenever the tab
+    // becomes visible again, so that logging out (or in) in another window
+    // is picked up here instead of leaving this tab acting signed in.
     identify: async function () {
-      if (this.username) {
+      // Checks can overlap (e.g. a navigation right after load); only the
+      // most recent one may update the state, or a stale "signed in"
+      // response could undo a newer "signed out" one.
+      const check = ++this.identifyCheck;
+      let data;
+      try {
+        const response = await fetch(
+          `${import.meta.env.VITE_API_URL}/oauth/identify`,
+          {
+            credentials: 'include',
+          }
+        );
+        if (check !== this.identifyCheck) {
+          return;
+        }
+        if (response.status === 401) {
+          this.username = null;
+          loginStore.isLoggedIn = false;
+          return;
+        }
+        if (!response.ok) {
+          throw new Error(response.status);
+        }
+        data = await response.json();
+      } catch (err) {
+        // Network or server errors say nothing about the session, so keep
+        // the current state.
+        console.error(err);
         return;
       }
-      const data = await fetch(
-        `${import.meta.env.VITE_API_URL}/oauth/identify`,
-        {
-          credentials: 'include',
-        }
-      )
-        .then((response) => {
-          if (response.ok) {
-            return response.json();
-          } else {
-            throw new Error(response.status);
-          }
-        })
-        .catch((err) => {
-          console.error(err);
-        });
-      if (data) {
-        this.username = data.username;
-        loginStore.isLoggedIn = true;
+      if (check !== this.identifyCheck) {
+        return;
+      }
+      this.username = data.username;
+      loginStore.isLoggedIn = true;
+    },
+    onVisibilityChange: function () {
+      if (document.visibilityState === 'visible') {
+        this.identify();
       }
     },
   },
   watch: {
+    '$route.path': function () {
+      this.identify();
+    },
     $route: function () {
       this.loginInitiateUrl =
         `${import.meta.env.VITE_API_URL}/oauth/initiate?next=` +
@@ -165,6 +189,10 @@ export default {
   },
   created: function () {
     this.identify();
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+  },
+  beforeUnmount: function () {
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
   },
 };
 </script>
