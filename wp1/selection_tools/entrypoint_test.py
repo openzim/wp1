@@ -8,6 +8,7 @@ from wp1.base_db_test import BaseWpOneDbTest
 from wp1.exceptions import Wp1Error, Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
 from wp1.selection_tools.models import ArticleRating, WikiLang
+from wp1.selection_tools.scores import generate_scores_from_rows
 
 RATINGS = [
     ("Germany", "C-Class", "Mid-Class"),
@@ -178,17 +179,51 @@ class EntrypointTest(BaseWpOneDbTest):
             )
         )
 
-        # By project, then by namespace.
+        # By project. Germany's Category:Tank rating is not the article's.
         self.assertEqual(
             (
                 "Armour=Start-Class:Low-Class",
                 "Germany=C-Class:Mid-Class",
-                "Germany=Category-Class:NA-Class",
                 "Military_history=B-Class:Top-Class",
                 "Zoology=B-Class:Mid-Class",
             ),
             actual[0].ratings,
         )
+
+    def test_ratings_of_other_namespaces(self):
+        # Physics is rated as an article and, under the same title, as a
+        # category; only the first is the article's.
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ratings"
+                " (r_project, r_namespace, r_article, r_quality, r_importance)"
+                ' VALUES ("Physics", 0, "Physics", "GA-Class", "Top-Class"),'
+                ' ("Physics", 14, "Physics", "Category-Class", "NA-Class"),'
+                ' ("Science", 14, "Physics", "Category-Class", "NA-Class")'
+            )
+            cursor.execute(
+                "INSERT INTO temp_pagesize (tp_lang, tp_page_id, tp_article, tp_size)"
+                ' VALUES ("en", 1, "Physics", 1000)'
+            )
+            cursor.execute(
+                "INSERT INTO page_scores (ps_lang, ps_page_id, ps_article, ps_score)"
+                ' VALUES ("en", 1, "Physics", 500)'
+            )
+        expected = ("Physics=GA-Class:Top-Class",)
+
+        metrics = list(
+            entrypoint.fetch_page_metrics_from_db(self.wp10db, "en", with_ratings=True)
+        )
+        scores = list(
+            entrypoint.fetch_page_scores_and_ratings_from_db(
+                self.wp10db, "en", with_ratings=True
+            )
+        )
+
+        self.assertEqual(expected, metrics[0].ratings)
+        self.assertEqual(expected, scores[0].ratings)
+        # GA (400) and Top (400), not averaged with the category's 0 and 0.
+        self.assertEqual([("Physics", 800)], list(generate_scores_from_rows(metrics)))
 
     def test_fetch_page_scores_and_ratings_page_id_order(self):
         with self.wp10db.cursor() as cursor:
