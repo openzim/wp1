@@ -166,6 +166,12 @@ def fetch_langlinks_from_db(
 def fetch_redirects_from_db(
     wikidb: Connection,
 ) -> Generator[Redirect, None, None]:
+    """Fetch each article redirect with the page id of its local target.
+
+    A redirect to another wiki (rd_interwiki set, as for [[wikt:Foo]]) has no
+    local target, even if a local page has its title: like a redirect to a
+    missing page, its target id is None.
+    """
     stmt = """
     SELECT redirect.rd_from, target.page_id
     FROM redirect
@@ -173,6 +179,7 @@ def fetch_redirects_from_db(
     LEFT JOIN page AS target
         ON target.page_title = redirect.rd_title
        AND target.page_namespace = 0
+       AND COALESCE(redirect.rd_interwiki, '') = ''
     WHERE redirect.rd_namespace = 0 AND source.page_namespace = 0
     """
     with wikidb.cursor() as cursor:
