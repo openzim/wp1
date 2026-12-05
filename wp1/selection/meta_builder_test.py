@@ -45,7 +45,7 @@ class MetaBuilderTest(TestCase):
             self.builder._fetch_selection_data(MagicMock(), MagicMock(), "builder-a")
 
         self.assertEqual("REFERENCED_SELECTION_FAILED", context.exception.code)
-        self.assertEqual("latest selection failed", context.exception.reason)
+        self.assertEqual("failed to build", context.exception.reason)
 
     @patch("wp1.selection.meta_builder.logic_builder.latest_selection_for")
     def test_fetch_selection_data_retryable_selection(self, mock_latest_selection):
@@ -58,14 +58,16 @@ class MetaBuilderTest(TestCase):
             "REFERENCED_SELECTION_RETRYABLE_FAILURE", context.exception.code
         )
         self.assertEqual(
-            "latest selection failed but can be retried", context.exception.reason
+            "failed to build, but can be retried", context.exception.reason
         )
 
     @patch("wp1.selection.meta_builder.logic_builder.latest_selection_for")
     def test_fetch_selection_data_without_stored_data(self, mock_latest_selection):
         mock_latest_selection.return_value = _selection(object_key=None)
 
-        with self.assertRaisesRegex(Wp1RetryableMetaSelectionError, "no stored data"):
+        with self.assertRaisesRegex(
+            Wp1RetryableMetaSelectionError, "has no saved articles"
+        ):
             self.builder._fetch_selection_data(MagicMock(), MagicMock(), "builder-a")
 
     @patch("wp1.selection.meta_builder.logic_builder.latest_selection_for")
@@ -85,9 +87,14 @@ class MetaBuilderTest(TestCase):
             {"Error": {"Code": "NoSuchKey"}}, "GetObject"
         )
 
-        with self.assertRaises(Wp1RetryableMetaSelectionError) as context:
-            self.builder._fetch_selection_data(MagicMock(), s3, "builder-a")
+        with self.assertLogs("wp1.selection.meta_builder", level="WARNING") as logs:
+            with self.assertRaises(Wp1RetryableMetaSelectionError) as context:
+                self.builder._fetch_selection_data(
+                    MagicMock(), s3, "builder-a", "Builder A"
+                )
 
         self.assertEqual("REFERENCED_SELECTION_DOWNLOAD_FAILED", context.exception.code)
         self.assertEqual("object-key", context.exception.details["object_key"])
         self.assertEqual("NoSuchKey", context.exception.details["storage_error_code"])
+        self.assertEqual("Builder A could not be loaded", str(context.exception))
+        self.assertIn("NoSuchKey", logs.output[0])
