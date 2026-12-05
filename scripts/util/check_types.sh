@@ -48,6 +48,7 @@ TYPED_FILES=(
   wp1/selection_tools/wiki/en.py
   wp1/selection_tools/wiki/en_test.py
   wp1/selection_tools/wiki/endless.py
+  wp1/selection_tools/wiki/endless_test.py
   wp1/selection_tools/wiki/fr.py
   wp1/selection_tools/wiki/wiki_test.py
 )
