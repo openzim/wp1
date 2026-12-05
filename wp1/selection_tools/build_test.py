@@ -314,6 +314,33 @@ class BuildSelectionsTest(BaseCombinedDbTest):
             needed,
         )
 
+    def test_pages_after_a_gap_in_page_ids(self):
+        # Page ids 12 to 250,000 are other namespaces or deleted pages: wider
+        # than a window of pages (100,000 ids) and of page links (10,000).
+        with self.wikidb.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO page (page_id, page_namespace, page_title,"
+                " page_is_redirect, page_latest) VALUES (250001, 0, 'Eta', 0, 250001)"
+            )
+            cursor.execute(
+                "INSERT INTO revision (rev_id, rev_page, rev_len)"
+                " VALUES (250001, 250001, 700)"
+            )
+            cursor.execute(
+                "INSERT INTO pagelinks (pl_from, pl_from_namespace, pl_target_id)"
+                " VALUES (250001, 0, %s)",
+                (LINK_TARGETS["Beta"],),
+            )
+        self.wikidb.commit()
+
+        actual = self._build("en")
+
+        self.assertIn("250001\tEta\t700", actual["pages.tsv"])
+        # Beta's links: Alpha's, and now Eta's.
+        self.assertIn(
+            "Beta\t2\t3000\t2\t1\t100\tProjA=Start-Class:Mid-Class", actual["all.tsv"]
+        )
+
     def test_frwiki(self):
         self._build("en")
 

@@ -65,21 +65,27 @@ from wp1.wp10_db import connect as wp10_connect
 logger = logging.getLogger(__name__)
 
 
+def fetch_max_page_id(wikidb: Connection) -> int:
+    """The highest page id of the wiki, of any namespace."""
+    with wikidb.cursor() as cursor:
+        cursor.execute("SELECT MAX(page_id) AS max_page_id FROM page")
+        (row,) = cursor.fetchall()
+    return row["max_page_id"] or 0
+
+
 def fetch_paginated_rows_from_db(
-    conn: Connection, statement: str, batch_size: int, row_type: type
+    conn: Connection, statement: str, batch_size: int, row_type: type, max_id: int
 ) -> Generator[Any, None, None]:
-    """Fetch rows from a range query, stopping when a batch is empty."""
-    lower = 0
+    """Fetch rows from a range query, a window of batch_size ids at a time.
+
+    Page ids have gaps (other namespaces, deleted pages) that can be wider than
+    a window, so the windows run up to max_id rather than to the first empty one.
+    """
     with conn.cursor() as cursor:
-        while True:
-            upper = lower + batch_size
-            cursor.execute(statement, (lower, upper))
-            rows = cursor.fetchall()
-            if not rows:
-                break
-            for row in rows:
+        for lower in range(0, max_id + 1, batch_size):
+            cursor.execute(statement, (lower, lower + batch_size))
+            for row in cursor.fetchall():
                 yield row_type(*decode_row(row))
-            lower = upper
 
 
 def fetch_ratings_from_db(
@@ -536,10 +542,11 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     # scores can be attributed to the page they belong to. Redirect pages are
     # included here so their metrics can be folded into their targets
     page_ids: dict[str, int] = {}
+    max_page_id = fetch_max_page_id(wikidb)
 
     def _page_size_rows(page_ids: dict[str, int]) -> Generator[PageSize, None, None]:
         for page in fetch_paginated_rows_from_db(
-            wikidb, pages_sql, 100_000, PageWithRedirect
+            wikidb, pages_sql, 100_000, PageWithRedirect, max_page_id
         ):
             page_ids[page.title] = page.page_id
             if not page.is_redirect:
@@ -557,7 +564,9 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
         AND pl_from >= %s AND pl_from < %s
     """
     link_counts: dict[str, int] = {}
-    for link in fetch_paginated_rows_from_db(wikidb, pagelinks_sql, 10_000, PageLink):
+    for link in fetch_paginated_rows_from_db(
+        wikidb, pagelinks_sql, 10_000, PageLink, max_page_id
+    ):
         if link.target in page_ids:
             link_counts[link.target] = link_counts.get(link.target, 0) + 1
 
