@@ -115,6 +115,42 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         self.assertEqual("Foo\nBår".encode("utf-8"), actual)
 
     @patch("wp1.selection.models.sparql.requests")
+    def test_build_titles_with_slashes(self, mock_requests):
+        # The query service leaves the slashes of a title as they are in the
+        # article URL, as in https://en.wikipedia.org/wiki/AC/DC.
+        response = MagicMock()
+        response.json.return_value = {
+            "results": {
+                "bindings": [
+                    {
+                        "cat": {"value": "Sparkles"},
+                        "birth": {"value": "1960-01-01"},
+                        "url": {"value": "https://en.wikipedia.org/wiki/AC/DC"},
+                    },
+                    {
+                        "cat": {"value": "Sprinkles"},
+                        "birth": {"value": "1965-01-01"},
+                        "url": {"value": "https://en.wikipedia.org/wiki/HIV/AIDS"},
+                    },
+                    {
+                        "cat": {"value": "Whiskers"},
+                        "birth": {"value": "1970-01-01"},
+                        "url": {"value": "https://en.wikipedia.org/wiki/B%C3%A5r/Foo"},
+                    },
+                ]
+            }
+        }
+        mock_requests.post.return_value = response
+
+        actual = self.builder.build(
+            "text/tab-separated-values",
+            project="en.wikipedia.org",
+            query=self.cats_uk_us_after_1950,
+        )
+
+        self.assertEqual("AC/DC\nHIV/AIDS\nBår/Foo".encode("utf-8"), actual)
+
+    @patch("wp1.selection.models.sparql.requests")
     def test_build_french_wikipedia(self, mock_requests):
         response = MagicMock()
         response.json.return_value = self.french_return_value
