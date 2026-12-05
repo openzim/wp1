@@ -5,8 +5,10 @@ import subprocess
 from unittest.mock import call, patch
 
 from wp1.base_db_test import BaseWpOneDbTest
+from wp1.config import override_settings
 from wp1.exceptions import Wp1Error, Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
+from wp1.selection_tools.constants import BASE_DIR
 from wp1.selection_tools.models import ArticleRating, WikiLang
 
 RATINGS = [
@@ -327,6 +329,29 @@ class BuildAllSelectionsTest(unittest.TestCase):
             ["en", "en", "fr"], [call.args[0] for call in mock_build.call_args_list]
         )
 
+    def test_data_dir_defaults_to_the_setting(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        with override_settings(SELECTION_TOOLS_DATA_DIR="/srv/selection_tools"):
+            entrypoint.build_all_selections()
+
+        self.assertEqual(
+            [
+                call("en", pathlib.Path("/srv/selection_tools")),
+                call("fr", pathlib.Path("/srv/selection_tools")),
+            ],
+            mock_build.call_args_list,
+        )
+
+    def test_data_dir_given(self, mock_prepare, mock_build, mock_langs, mock_sleep):
+        with override_settings(SELECTION_TOOLS_DATA_DIR="/srv/selection_tools"):
+            entrypoint.build_all_selections(data_dir=pathlib.Path("/elsewhere"))
+
+        self.assertEqual(
+            {pathlib.Path("/elsewhere")},
+            {call.args[1] for call in mock_build.call_args_list},
+        )
+
 
 class BuildSelectionsTest(unittest.TestCase):
     @patch("wp1.selection_tools.entrypoint.wp10_connect")
@@ -413,3 +438,35 @@ class MainTest(unittest.TestCase):
             entrypoint.main()
 
         self.assertEqual(1, cm.exception.code)
+
+    @patch("sys.argv", ["entrypoint", "build", "fr"])
+    @patch("wp1.selection_tools.entrypoint.build_selections")
+    def test_build_data_dir_defaults_to_the_setting(self, mock_build):
+        with override_settings(SELECTION_TOOLS_DATA_DIR="/srv/selection_tools"):
+            entrypoint.main()
+
+        mock_build.assert_called_once_with("fr", pathlib.Path("/srv/selection_tools"))
+
+    @patch("sys.argv", ["entrypoint", "build", "fr", "--data-dir", "/elsewhere"])
+    @patch("wp1.selection_tools.entrypoint.build_selections")
+    def test_build_data_dir_option_overrides_the_setting(self, mock_build):
+        with override_settings(SELECTION_TOOLS_DATA_DIR="/srv/selection_tools"):
+            entrypoint.main()
+
+        mock_build.assert_called_once_with("fr", pathlib.Path("/elsewhere"))
+
+    @patch("sys.argv", ["entrypoint", "build-all"])
+    @patch("wp1.selection_tools.entrypoint.build_all_selections", return_value=[])
+    def test_build_all_data_dir_defaults_to_the_setting(self, mock_build_all):
+        with override_settings(SELECTION_TOOLS_DATA_DIR="/srv/selection_tools"):
+            entrypoint.main()
+
+        mock_build_all.assert_called_once_with(
+            0, None, pathlib.Path("/srv/selection_tools")
+        )
+
+
+class DefaultDataDirTest(unittest.TestCase):
+    def test_outside_the_package(self):
+        # A build keeps its whole output there: by default, not in the install.
+        self.assertFalse(entrypoint.default_data_dir().is_relative_to(BASE_DIR))
