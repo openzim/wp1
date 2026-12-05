@@ -882,10 +882,15 @@ class ScoresTest(BaseCombinedDbTest):
         # Only the direct redirect's views reach the page.
         self.assertEqual({100: 1200}, actual)
 
-    def test_external_importance_rounds_as_perl(self):
-        # The Perl's log(v) / log(10) is a hair under 3 and 6 for 1000 and
-        # 1000000, so those score 299 and 599; 100000 comes out exact.
-        cases = {1000: 299, 100_000: 500, 1_000_000: 599}
+    def test_external_importance_at_powers_of_ten(self):
+        # The Perl's log(v) / log(10) scored 1000, 1,000,000 and 1,000,000,000
+        # as 299, 599 and 899.
+        cases = {
+            1000: 300,
+            100_000: 500,
+            1_000_000: 600,
+            1_000_000_000: 900,
+        }
         for views, expected in cases.items():
             with self.subTest(views=views):
                 self.assertEqual(
