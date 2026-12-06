@@ -182,6 +182,24 @@ class IdentifyTest(BaseWebTestcase):
                 self.assertNotEqual(None, cursor.fetchone())
 
     @override_settings(**TEST_OAUTH_SETTINGS)
+    @patch("wp1.web.oauth.get_handshaker", lambda: handshaker)
+    def test_initiate_then_complete_with_next_query(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/oauth/initiate?next=selections%2Fnew%3Fsource%3Dwikiproject_query"
+                "%26wikiproject%3DAlien"
+            )
+            self.assertEqual(REDIRECT, rv.location)
+            rv = client.get("/v1/oauth/complete?query_string")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual(
+                "http://localhost:5173/#/selections/new"
+                "?source=wikiproject_query&wikiproject=Alien",
+                rv.location,
+            )
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
     def test_identify_authorized_user(self):
         self.app = create_app()
         with self.app.test_client() as client:
