@@ -1,9 +1,9 @@
 import pickle
-from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 from wp1 import npp
 from wp1.base_db_test import BaseCombinedDbTest
+from wp1.logic import rating as logic_rating
 
 
 class NppTest(BaseCombinedDbTest):
@@ -92,40 +92,9 @@ class NppTest(BaseCombinedDbTest):
         self.assertEqual(cached, actual)
         wikidb.cursor.assert_not_called()
 
-    def test_get_project_articles(self):
-        backlog = npp.fetch_backlog(self.wikidb)
-        actual = npp.get_project_articles(self.wp10db, self.project, backlog)
-        self.assertEqual(
-            [
-                {
-                    "title": "Saint Bar",
-                    "created": datetime(2026, 9, 15, 8),
-                    "quality": b"Start-Class",
-                    "importance": None,
-                },
-                {
-                    "title": "Saint Foo",
-                    "created": datetime(2026, 10, 1, 12),
-                    "quality": b"Stub-Class",
-                    "importance": b"Low-Class",
-                },
-            ],
-            actual,
-        )
-
-    @patch("wp1.npp.BATCH_SIZE", 1)
-    def test_get_project_articles_batches(self):
-        backlog = npp.fetch_backlog(self.wikidb)
-        actual = npp.get_project_articles(self.wp10db, self.project, backlog)
-        self.assertEqual(["Saint Bar", "Saint Foo"], [a["title"] for a in actual])
-
-    def test_get_project_articles_empty_backlog(self):
-        actual = npp.get_project_articles(self.wp10db, self.project, {})
-        self.assertEqual([], actual)
-
     def test_create_wikicode(self):
         backlog = npp.fetch_backlog(self.wikidb)
-        articles = npp.get_project_articles(self.wp10db, self.project, backlog)
+        articles = logic_rating.get_project_articles(self.wp10db, self.project, backlog)
 
         actual = npp.create_wikicode(self.project, articles)
 

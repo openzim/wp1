@@ -1,8 +1,9 @@
 import logging
 import pickle
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from wp1 import api, app_logging
+from wp1.logic import rating as logic_rating
 from wp1.redis_db import connect as redis_connect
 from wp1.templates import env as jinja_env
 from wp1.wiki_db import connect as wiki_connect
@@ -11,7 +12,6 @@ from wp1.wp10_db import connect as wp10_connect
 logger = logging.getLogger(__name__)
 
 BACKLOG_KEY = "wp1:npp:backlog"
-BATCH_SIZE = 1000
 
 
 def npp_page_name(project_name):
@@ -42,34 +42,6 @@ def get_backlog(redis, wikidb):
     return backlog
 
 
-def get_project_articles(wp10db, project_name, backlog):
-    titles = list(backlog)
-    articles = []
-    wp10db.ping()
-    with wp10db.cursor() as cursor:
-        for i in range(0, len(titles), BATCH_SIZE):
-            batch = titles[i : i + BATCH_SIZE]
-            cursor.execute(
-                """
-              SELECT r_article, r_quality, r_importance FROM ratings
-              WHERE r_project = %s AND r_namespace = 0 AND r_article IN %s
-            """,
-                (project_name, batch),
-            )
-            for row in cursor.fetchall():
-                articles.append(
-                    {
-                        "title": row["r_article"].decode("utf-8").replace("_", " "),
-                        "created": datetime.strptime(
-                            backlog[row["r_article"]].decode("utf-8"), "%Y%m%d%H%M%S"
-                        ),
-                        "quality": row["r_quality"],
-                        "importance": row["r_importance"],
-                    }
-                )
-    return sorted(articles, key=lambda a: (a["created"], a["title"]))
-
-
 def create_wikicode(project_name, articles):
     template = jinja_env.get_template("npp.jinja2")
     return template.render(
@@ -85,7 +57,7 @@ def upload_project_npp_table(project_name):
 
     try:
         backlog = get_backlog(redis, wikidb)
-        articles = get_project_articles(wp10db, project_name, backlog)
+        articles = logic_rating.get_project_articles(wp10db, project_name, backlog)
 
         page = api.get_page(npp_page_name(project_name))
         if page is None:
