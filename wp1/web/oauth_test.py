@@ -84,6 +84,23 @@ class IdentifyTest(BaseWebTestcase):
             self.assertEqual(f"http://localhost:5173/#/update", rv.location)
 
     @override_settings(**TEST_OAUTH_SETTINGS)
+    def test_initiate_authorized_user_with_next_query(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = USER
+            rv = client.get(
+                "/v1/oauth/initiate?next=selections%2Fnew%3Fsource%3Dwikiproject_query"
+                "%26wikiproject%3DAlien"
+            )
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual(
+                "http://localhost:5173/#/selections/new"
+                "?source=wikiproject_query&wikiproject=Alien",
+                rv.location,
+            )
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
     def test_complete_unauthorized_user(self):
         self.app = create_app()
         with self.app.test_client() as client:
@@ -163,6 +180,24 @@ class IdentifyTest(BaseWebTestcase):
             with wp10db.cursor() as cursor:
                 cursor.execute("SELECT * FROM users WHERE u_id = 1234")
                 self.assertNotEqual(None, cursor.fetchone())
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
+    @patch("wp1.web.oauth.get_handshaker", lambda: handshaker)
+    def test_initiate_then_complete_with_next_query(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/oauth/initiate?next=selections%2Fnew%3Fsource%3Dwikiproject_query"
+                "%26wikiproject%3DAlien"
+            )
+            self.assertEqual(REDIRECT, rv.location)
+            rv = client.get("/v1/oauth/complete?query_string")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual(
+                "http://localhost:5173/#/selections/new"
+                "?source=wikiproject_query&wikiproject=Alien",
+                rv.location,
+            )
 
     @override_settings(**TEST_OAUTH_SETTINGS)
     def test_identify_authorized_user(self):
