@@ -239,14 +239,15 @@ class BuildSelectionsTest(BaseCombinedDbTest):
             actual["pageviews.tsv"],
         )
         # The link and language link counts are N where the Perl's were N-1,
-        # and Alpha's include its redirect's; the rest is the Perl's.
+        # Alpha's include its redirect's, and Gamma lacks the rating of
+        # Category:Gamma, which the Perl matched on title; the rest is the
+        # Perl's.
         self.assertEqual(
             [
                 "Alpha\t1\t5000\t5\t3\t1050\tProjA=FA-Class:Top-Class"
                 "\tProjB=B-Class:NULL",
                 "Beta\t2\t3000\t1\t1\t100\tProjA=Start-Class:Mid-Class",
-                "Gamma\t3\t2000\t2\t2\t10\tProjA=Stub-Class:Low-Class"
-                "\tProjA=Category-Class:NA-Class",
+                "Gamma\t3\t2000\t2\t2\t10\tProjA=Stub-Class:Low-Class",
                 "Delta\t4\t100\t0\t0\t0",
                 "Epsilon\t7\t900\t0\t0\t5",
                 "Zeta\t8\t4000\t4\t0\t999\tProjA=C-Class:Top-Class",
@@ -255,14 +256,14 @@ class BuildSelectionsTest(BaseCombinedDbTest):
             ],
             actual["all.tsv"],
         )
-        # The Perl's scores were 979, 972, 550, 175 and 69 (the counts above);
-        # the order, ties included, is the same.
+        # The Perl's scores were 979, 972, 550, 175 and 69 (the counts and
+        # Gamma's ratings above); the order, ties included, is the same.
         self.assertEqual(
             [
                 "Alpha\t1019",
                 "Zeta\t985",
                 "Beta\t550",
-                "Gamma\t235",
+                "Gamma\t310",
                 "Epsilon\t69",
                 "Zzz_tie\t0",
                 "Delta\t0",

@@ -208,7 +208,9 @@ def fetch_pagesize_from_db(
 # A page's ratings, as Project=Quality:Importance joined with tabs: project
 # names can contain commas. A NULL quality or importance is spelled NULL, as in
 # the Perl: CONCAT of a NULL is NULL, and GROUP_CONCAT would drop the rating.
-# Read by a subquery per page, so the rows need no grouping or sort.
+# Read by a subquery per page, so the rows need no grouping or sort. Only the
+# ratings of namespace 0 are the article's: the same title can also be rated
+# as a category, a template, and so on (the Perl matched on title alone).
 
 _PAGE_METRICS_SQL = """
     SELECT p.tp_page_id, p.tp_article, p.tp_size,
@@ -234,8 +236,9 @@ _PAGE_METRICS_WITH_RATINGS_SQL = """
            (SELECT GROUP_CONCAT(
                 CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
                        COALESCE(r_importance, 'NULL'))
-                ORDER BY r_project, r_namespace SEPARATOR '\t')
-            FROM ratings WHERE r_article = p.tp_article) AS ratings
+                ORDER BY r_project SEPARATOR '\t')
+            FROM ratings
+            WHERE r_namespace = 0 AND r_article = p.tp_article) AS ratings
     FROM temp_pagesize p
     LEFT JOIN temp_pagelinks pl
         ON pl.tp_lang = p.tp_lang AND pl.tp_page_id = p.tp_page_id
@@ -286,8 +289,9 @@ _PAGE_SCORES_WITH_RATINGS_SQL = """
            (SELECT GROUP_CONCAT(
                 CONCAT(r_project, '=', COALESCE(r_quality, 'NULL'), ':',
                        COALESCE(r_importance, 'NULL'))
-                ORDER BY r_project, r_namespace SEPARATOR '\t')
-            FROM ratings WHERE r_article = ps_article) AS ratings_str
+                ORDER BY r_project SEPARATOR '\t')
+            FROM ratings
+            WHERE r_namespace = 0 AND r_article = ps_article) AS ratings_str
     FROM page_scores
     WHERE ps_lang = %s
     ORDER BY ps_page_id
