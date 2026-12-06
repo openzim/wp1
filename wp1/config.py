@@ -461,6 +461,18 @@ class Settings:
             "It is used to\ncalculate article view statistics."
         ),
     )
+    SELECTION_TOOLS_DATA_DIR: str = _field(
+        os.path.join(tempfile.gettempdir(), "selection_tools"),
+        section="File paths",
+        help=(
+            "Working directory of the selection tools builds. Each build keeps "
+            "its whole\noutput here until it is uploaded. The enwiki build "
+            "also writes en.needed/,\nwhich every other wiki's build reads, so "
+            "the directory must persist between\nruns. enwiki's output is "
+            "large: in production, use a disk with room for it\n(on Cloud VPS, "
+            "under /srv). The --data-dir option overrides it."
+        ),
+    )
 
     # --- Update process ---
     SUPPRESS_RATING_LOGS: int | None = _field(
