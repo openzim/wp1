@@ -338,6 +338,42 @@ class ProjectTest(BaseWebTestcase):
             rv = client.get("/v1/projects/Foo Fake Project/articles")
             self.assertEqual("404 NOT FOUND", rv.status)
 
+    def test_project_with_slash_in_name(self):
+        # Project names can contain slashes, as in AC/DC or C/C++.
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO projects (p_project, p_timestamp, p_count)"
+                " VALUES ('AC/DC', '20181225000000', 1)"
+            )
+            cursor.execute(
+                "INSERT INTO ratings (r_project, r_namespace, r_article, r_score,"
+                " r_quality, r_quality_timestamp, r_importance,"
+                " r_importance_timestamp) VALUES ('AC/DC', 0, 'Back_in_Black', 0,"
+                " 'FA-Class', '20191225T00:00:00', 'High-Class',"
+                " '20191226T00:00:00')"
+            )
+        self.wp10db.commit()
+
+        with self.override_db(self.app), self.app.test_client() as client:
+            for name in ("AC/DC", "AC%2FDC"):
+                with self.subTest(name=name):
+                    rv = client.get("/v1/projects/%s" % name)
+                    self.assertEqual("200 OK", rv.status)
+                    self.assertEqual("AC/DC", json.loads(rv.data)["name"])
+
+                    rv = client.get("/v1/projects/%s/table" % name)
+                    self.assertEqual("200 OK", rv.status)
+
+                    rv = client.get("/v1/projects/%s/category_links" % name)
+                    self.assertEqual("200 OK", rv.status)
+
+                    rv = client.get("/v1/projects/%s/articles" % name)
+                    self.assertEqual("200 OK", rv.status)
+                    self.assertEqual(
+                        ["Back in Black"],
+                        [a["article"] for a in json.loads(rv.data)["articles"]],
+                    )
+
     def test_articles_400_invalid_page(self):
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get("/v1/projects/Project 0/articles?page=foo")

@@ -92,7 +92,7 @@
                     v-if="tableData.data[row][col]"
                     class="wt-link"
                     :to="{
-                      path: `/project/${currentProject}/articles`,
+                      path: articlesPath,
                       query: { quality: row, importance: col },
                     }"
                     >{{
@@ -106,7 +106,7 @@
                   <router-link
                     class="wt-link"
                     :to="{
-                      path: `/project/${currentProject}/articles`,
+                      path: articlesPath,
                       query: { quality: row },
                     }"
                     >{{
@@ -129,7 +129,7 @@
                   <router-link
                     class="wt-link"
                     :to="{
-                      path: `/project/${currentProject}/articles`,
+                      path: articlesPath,
                       query: { importance: col },
                     }"
                     >{{
@@ -181,6 +181,10 @@ export default {
     };
   },
   computed: {
+    // Project names can contain slashes (AC/DC), so they are encoded.
+    articlesPath: function () {
+      return `/project/${encodeURIComponent(this.currentProject)}/articles`;
+    },
     currentProject: function () {
       if (!this.projectId) {
         return null;
