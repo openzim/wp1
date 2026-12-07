@@ -37,7 +37,7 @@ def assessments():
     return flask.jsonify(assessments)
 
 
-@projects.route("/<project_name>")
+@projects.route("/<path:project_name>")
 def project(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -48,7 +48,7 @@ def project(project_name):
     return flask.jsonify(project.to_web_dict())
 
 
-@projects.route("/<project_name>/table")
+@projects.route("/<path:project_name>/table")
 def table(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -66,7 +66,7 @@ def table(project_name):
     return flask.jsonify({"table_data": data})
 
 
-@projects.route("/<project_name>/category_links")
+@projects.route("/<path:project_name>/category_links")
 def category_links(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -80,7 +80,7 @@ def category_links(project_name):
     return flask.jsonify(data)
 
 
-@projects.route("/<project_name>/category_links/sorted")
+@projects.route("/<path:project_name>/category_links/sorted")
 def category_links_sorted(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -155,7 +155,7 @@ def _project_b_args(wp10db):
     )
 
 
-@projects.route("/<project_name>/articles")
+@projects.route("/<path:project_name>/articles")
 def articles(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -249,7 +249,7 @@ def articles(project_name):
     return flask.jsonify(output)
 
 
-@projects.route("/<project_name>/articles/random")
+@projects.route("/<path:project_name>/articles/random")
 def random_article(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -277,7 +277,7 @@ def random_article(project_name):
     return flask.jsonify(article.to_web_dict(wp10db)["article_link"])
 
 
-@projects.route("/<project_name>/update", methods=["POST"])
+@projects.route("/<path:project_name>/update", methods=["POST"])
 @authenticate
 def update(project_name):
     wp10db = get_db("wp10db")
@@ -297,7 +297,7 @@ def update(project_name):
     return flask.jsonify({"next_update_time": next_update_time})
 
 
-@projects.route("/<project_name>/update/time")
+@projects.route("/<path:project_name>/update/time")
 def update_time(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
@@ -311,7 +311,7 @@ def update_time(project_name):
     return flask.jsonify({"next_update_time": update_time}), 200
 
 
-@projects.route("/<project_name>/update/progress")
+@projects.route("/<path:project_name>/update/progress")
 def update_progress(project_name):
     wp10db = get_db("wp10db")
     project_name_bytes = project_name.encode("utf-8")
