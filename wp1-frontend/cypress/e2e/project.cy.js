@@ -97,6 +97,10 @@ describe('a project with a slash in its name', () => {
     cy.intercept('v1/projects/AC/DC/table', {
       fixture: 'project_table_alien.json',
     });
+    // The global stub's * does not match the slash in AC/DC.
+    cy.intercept('v1/projects/AC/DC/category_links', {
+      fixture: 'category_links_alien.json',
+    }).as('categoryLinks');
     cy.intercept(
       {
         pathname: '/v1/projects/AC/DC/articles',
@@ -131,5 +135,6 @@ describe('a project with a slash in its name', () => {
     cy.location('hash').should('match', /^#\/project\/AC%2FDC\/articles\?/);
     cy.contains('h2', 'AC/DC articles');
     cy.get('tbody tr').should('have.length.greaterThan', 0);
+    cy.wait('@categoryLinks');
   });
 });
