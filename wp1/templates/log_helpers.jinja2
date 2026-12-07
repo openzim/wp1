@@ -40,10 +40,10 @@
 {% endmacro %}
 
 {% macro quality_and_importance_removed(art) -%}
-  {%- if l[art]['quality'] -%}
-     Quality rating was '''{{l[art]['quality'].l_old.decode('utf-8')}}'''. {{revs(art, 'quality')}}
-    {%- endif -%}
-  {%- if l[art]['importance'] -%}
-     Importance rating was '''{{l[art]['importance'].l_old | importance_label}}'''. {{revs(art, 'importacne')}}. {{revs(art, 'importance')}}
+  {%- if l[art]['quality'] and l[art]['quality'].l_old -%}
+    {{ ' ' }}Quality rating was '''{{l[art]['quality'].l_old.decode('utf-8')}}'''. {{revs(art, 'quality')}}
+  {%- endif -%}
+  {%- if l[art]['importance'] and l[art]['importance'].l_old -%}
+    {{ ' ' }}Importance rating was '''{{l[art]['importance'].l_old | importance_label}}'''. {{revs(art, 'importance')}}
   {%- endif -%}
 {% endmacro %}
