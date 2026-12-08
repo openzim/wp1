@@ -726,48 +726,48 @@ class LogsTest(BaseCombinedDbTest):
         expected = {
             "log_date": "December 25, 2018",
             "moved_name": {
-                b"Test Baz Bang": "Test Baz",
-                b"Testing in Copenhaven": "Testing in Copenhagen",
+                (b"Test Baz Bang", 0): "Test Baz",
+                (b"Testing in Copenhaven", 0): "Testing in Copenhagen",
             },
             "name": {
-                b"Important tests": "Important tests",
-                b"Lesser-known tests": "Lesser-known tests",
-                b"Test Baz Bang": "Test Baz Bang",
-                b"Test other inheritance": "Test other inheritance",
-                b"Test practices": ":Category:Test practices",
-                b"Testing None-a": "Testing None-a",
-                b"Testing history": "Testing history",
-                b"Testing in Copenhaven": "Testing in Copenhaven",
-                b"Testing tools": "Testing tools",
+                (b"Important tests", 0): "Important tests",
+                (b"Lesser-known tests", 0): "Lesser-known tests",
+                (b"Test Baz Bang", 0): "Test Baz Bang",
+                (b"Test other inheritance", 0): "Test other inheritance",
+                (b"Test practices", 14): ":Category:Test practices",
+                (b"Testing None-a", 0): "Testing None-a",
+                (b"Testing history", 0): "Testing history",
+                (b"Testing in Copenhaven", 0): "Testing in Copenhaven",
+                (b"Testing tools", 0): "Testing tools",
             },
             "revid": {
-                b"Important tests": {"importance": 15000, "quality": 15000},
-                b"Lesser-known tests": {"importance": 18000, "quality": 18000},
-                b"Test other inheritance": {"quality": 22000},
-                b"Test practices": {"quality": 14000},
-                b"Testing None-a": {"importance": 14000},
-                b"Testing history": {"quality": 15000},
-                b"Testing tools": {"quality": 13000},
+                (b"Important tests", 0): {"importance": 15000, "quality": 15000},
+                (b"Lesser-known tests", 0): {"importance": 18000, "quality": 18000},
+                (b"Test other inheritance", 0): {"quality": 22000},
+                (b"Test practices", 14): {"quality": 14000},
+                (b"Testing None-a", 0): {"importance": 14000},
+                (b"Testing history", 0): {"quality": 15000},
+                (b"Testing tools", 0): {"quality": 13000},
             },
             "talk": {
-                b"Important tests": "Talk:Important tests",
-                b"Lesser-known tests": "Talk:Lesser-known tests",
-                b"Test Baz Bang": "Talk:Test Baz Bang",
-                b"Test other inheritance": "Talk:Test other inheritance",
-                b"Test practices": "Category talk:Test practices",
-                b"Testing None-a": "Talk:Testing None-a",
-                b"Testing history": "Talk:Testing history",
-                b"Testing in Copenhaven": "Talk:Testing in Copenhaven",
-                b"Testing tools": "Talk:Testing tools",
+                (b"Important tests", 0): "Talk:Important tests",
+                (b"Lesser-known tests", 0): "Talk:Lesser-known tests",
+                (b"Test Baz Bang", 0): "Talk:Test Baz Bang",
+                (b"Test other inheritance", 0): "Talk:Test other inheritance",
+                (b"Test practices", 14): "Category talk:Test practices",
+                (b"Testing None-a", 0): "Talk:Testing None-a",
+                (b"Testing history", 0): "Talk:Testing history",
+                (b"Testing in Copenhaven", 0): "Talk:Testing in Copenhaven",
+                (b"Testing tools", 0): "Talk:Testing tools",
             },
             "talk_revid": {
-                b"Important tests": {"importance": None, "quality": None},
-                b"Lesser-known tests": {"importance": None, "quality": None},
-                b"Test other inheritance": {"quality": None},
-                b"Test practices": {"quality": None},
-                b"Testing None-a": {"importance": None},
-                b"Testing history": {"quality": None},
-                b"Testing tools": {"quality": None},
+                (b"Important tests", 0): {"importance": None, "quality": None},
+                (b"Lesser-known tests", 0): {"importance": None, "quality": None},
+                (b"Test other inheritance", 0): {"quality": None},
+                (b"Test practices", 14): {"quality": None},
+                (b"Testing None-a", 0): {"importance": None},
+                (b"Testing history", 0): {"quality": None},
+                (b"Testing tools", 0): {"quality": None},
             },
         }
         test_logs = [
@@ -780,7 +780,9 @@ class LogsTest(BaseCombinedDbTest):
         )
         expected_l = defaultdict(defaultdict)
         for log in test_logs:
-            expected_l[log.l_article][log.l_action.decode("utf-8")] = log
+            expected_l[(log.l_article, log.l_namespace)][
+                log.l_action.decode("utf-8")
+            ] = log
 
         actual = logs.get_section_data(
             self.wikidb,
@@ -908,6 +910,79 @@ class LogsTest(BaseCombinedDbTest):
             test_logs,
         )
         self.assertEqual(expected, actual)
+
+    def _same_day_log(self, ns, action, old=None, new=None):
+        return Log(
+            l_project=b"Catholicism",
+            l_namespace=ns,
+            l_article=b"Same title",
+            l_action=action,
+            l_timestamp=b"20181225112233",
+            l_old=old,
+            l_new=new,
+            l_revision_timestamp=b"2018-12-25T08:22:33Z",
+        )
+
+    def test_section_for_date_same_title_in_two_namespaces(self):
+        test_logs = [
+            self._same_day_log(0, b"quality", b"NotA-Class", b"B-Class"),
+            self._same_day_log(14, b"quality", b"NotA-Class", b"Category-Class"),
+        ]
+
+        actual = logs.section_for_date(
+            self.wikidb,
+            self.wp10db,
+            b"Catholicism",
+            datetime(2018, 12, 25).date(),
+            test_logs,
+        )
+
+        self.assertIn(
+            "* '''[[Same title]]''' ([[Talk:Same title|talk]]) assessed.  "
+            "Quality assessed as '''B-Class'''.",
+            actual,
+        )
+        self.assertIn(
+            "* '''[[:Category:Same title]]''' "
+            "([[Category talk:Same title|talk]]) assessed.  "
+            "Quality assessed as '''Category-Class'''.",
+            actual,
+        )
+
+    def test_section_for_date_move_and_assessment_with_same_title(self):
+        # A page moved out of another namespace onto a title whose article is
+        # reassessed the same day, like an accepted draft.
+        with self.wp10db.cursor() as cursor:
+            cursor.execute("""
+          INSERT INTO moves
+            (m_old_namespace, m_old_article, m_new_namespace, m_new_article,
+             m_timestamp)
+          VALUES (10, "Same title", 0, "Same title", "2018-12-25T08:22:33Z")
+        """)
+        self.wp10db.commit()
+        test_logs = [
+            self._same_day_log(10, b"moved", b"", b""),
+            self._same_day_log(0, b"quality", b"Redirect-Class", b"C-Class"),
+        ]
+
+        actual = logs.section_for_date(
+            self.wikidb,
+            self.wp10db,
+            b"Catholicism",
+            datetime(2018, 12, 25).date(),
+            test_logs,
+        )
+
+        self.assertIn(
+            "* '''[[:Template:Same title]]''' renamed to " "'''[[Same title]]'''.",
+            actual,
+        )
+        self.assertIn(
+            "* '''[[Same title]]''' ([[Talk:Same title|talk]]) reassessed.  "
+            "Quality rating changed from '''Redirect-Class''' to "
+            "'''C-Class'''.",
+            actual,
+        )
 
     def test_generate_log_edits(self):
         log_map = {}
