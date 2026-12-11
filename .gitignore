@@ -40,3 +40,9 @@ id_rsa
 
 # Flask session
 flask_session/
+
+# Selection tools
+pageviews
+/data
+wp1/selection_tools/data/tmp/
+wp1/selection_tools/data/en.needed/

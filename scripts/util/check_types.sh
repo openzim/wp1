@@ -31,6 +31,25 @@ TYPED_FILES=(
   wp1/selection/models/wikiproject.py
   wp1/selection/models/combinator.py
   wp1/selection/models/combinator_test.py
+  wp1/wikilang_db.py
+  wp1/selection_tools/__init__.py
+  wp1/selection_tools/build_test.py
+  wp1/selection_tools/constants.py
+  wp1/selection_tools/custom.py
+  wp1/selection_tools/entrypoint.py
+  wp1/selection_tools/entrypoint_test.py
+  wp1/selection_tools/models.py
+  wp1/selection_tools/models_test.py
+  wp1/selection_tools/projects_list.py
+  wp1/selection_tools/scores.py
+  wp1/selection_tools/scores_test.py
+  wp1/selection_tools/selection_tools_test.py
+  wp1/selection_tools/wiki/__init__.py
+  wp1/selection_tools/wiki/en.py
+  wp1/selection_tools/wiki/en_test.py
+  wp1/selection_tools/wiki/endless.py
+  wp1/selection_tools/wiki/fr.py
+  wp1/selection_tools/wiki/wiki_test.py
 )
 
 if [ "$#" -gt 0 ]; then

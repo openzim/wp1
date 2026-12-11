@@ -347,7 +347,7 @@ export default {
   data: function () {
     return {
       source: this.initialSource(),
-      name: '',
+      name: this.nameFromRoute(),
       project: 'en.wikipedia.org',
       sites: [],
       dbnames: {},
@@ -459,6 +459,11 @@ export default {
         return requested === 'combinator' ? 'simple' : requested;
       }
       return 'simple';
+    },
+    nameFromRoute: function () {
+      // Links like "Save as selection" can suggest a name with ?name=.
+      const name = this.$route.query.name;
+      return typeof name === 'string' ? name.trim() : '';
     },
     queryFromRoute: function () {
       const query = this.$route.query;
