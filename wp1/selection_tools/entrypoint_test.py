@@ -4,7 +4,7 @@ import unittest
 import subprocess
 from unittest.mock import call, patch
 
-from wp1.base_db_test import BaseWpOneDbTest
+from wp1.base_db_test import BaseWikiDbTest, BaseWpOneDbTest
 from wp1.exceptions import Wp1Error, Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
 from wp1.selection_tools.models import ArticleRating, WikiLang
@@ -215,6 +215,32 @@ class EntrypointTest(BaseWpOneDbTest):
         actual = entrypoint.fetch_page_scores_from_db(self.wp10db, "en")
 
         self.assertEqual(["Bbb", "Zzz", "Mmm", "Aaa"], [row.article for row in actual])
+
+
+class FetchRedirectsTest(BaseWikiDbTest):
+    def test_interwiki_redirects_have_no_local_target(self):
+        # page_id, title, is_redirect
+        pages = [(1, "Foo", 0), (2, "Foo_1", 1), (3, "Foo_2", 1), (4, "Foo_3", 1)]
+        # rd_from, rd_title, rd_interwiki. A local redirect's rd_interwiki is
+        # '', as MediaWiki writes it, or NULL, the column's default.
+        redirects = [(2, "Foo", None), (3, "Foo", ""), (4, "Foo", "wikt")]
+        with self.wikidb.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO page (page_id, page_namespace, page_title,"
+                " page_is_redirect) VALUES (%s, 0, %s, %s)",
+                pages,
+            )
+            cursor.executemany(
+                "INSERT INTO redirect (rd_from, rd_namespace, rd_title, rd_interwiki)"
+                " VALUES (%s, 0, %s, %s)",
+                redirects,
+            )
+        self.wikidb.commit()
+
+        actual = entrypoint.fetch_redirects_from_db(self.wikidb)
+
+        # (source id, target id): wikt:Foo is not the local Foo.
+        self.assertCountEqual([(2, 1), (3, 1), (4, None)], list(actual))
 
 
 class BuildTopSelectionsTest(unittest.TestCase):
