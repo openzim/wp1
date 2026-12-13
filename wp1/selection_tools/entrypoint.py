@@ -14,9 +14,10 @@ from typing import Any, NamedTuple
 from pymysql.connections import Connection
 
 from wp1 import app_logging, wikilang_db
+from wp1.config import get_settings
 from wp1.exceptions import Wp1Error
 from wp1.selection_tools import write_tsv_rows_to_file
-from wp1.selection_tools.constants import BASE_DIR, DATA_DIR
+from wp1.selection_tools.constants import BASE_DIR
 from wp1.selection_tools.custom import build_custom_selections
 from wp1.selection_tools.models import (
     ArticleRating,
@@ -789,17 +790,25 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     logger.info(f"Process finished for {wiki}")
 
 
+def default_data_dir() -> pathlib.Path:
+    return pathlib.Path(get_settings().SELECTION_TOOLS_DATA_DIR)
+
+
 def build_all_selections(
     min_article_count: int = 0,
     offset: str | None = None,
-    data_dir: pathlib.Path = DATA_DIR,
+    data_dir: pathlib.Path | None = None,
 ) -> list[str]:
     """Build selections for every Wikipedia above ``min_article_count``.
 
     Returns the codes of the languages that could not be built. English is
     built first; if it cannot be built, the run stops there, since every other
-    wiki's project lists are translated from its.
+    wiki's project lists are translated from its. ``data_dir`` defaults to the
+    SELECTION_TOOLS_DATA_DIR setting.
     """
+    if data_dir is None:
+        data_dir = default_data_dir()
+
     # Every build uploads its lists and needs the pageview dump, so a run
     # without either ends here.
     check_upload_target()
@@ -840,6 +849,10 @@ def main():
         description="Build WP1 selection lists for Wikipedia languages."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
+    data_dir_help = (
+        "Working directory for the build output and enwiki's en.needed/ "
+        "(default: the SELECTION_TOOLS_DATA_DIR setting, %(default)s)."
+    )
 
     build_parser = subparsers.add_parser(
         "build", help="Build selections for a single language."
@@ -848,9 +861,8 @@ def main():
     build_parser.add_argument(
         "--data-dir",
         type=pathlib.Path,
-        default=DATA_DIR,
-        help="Directory holding cached pagecounts and intermediate data "
-        "(default: %(default)s).",
+        default=default_data_dir(),
+        help=data_dir_help,
     )
 
     all_parser = subparsers.add_parser(
@@ -870,9 +882,8 @@ def main():
     all_parser.add_argument(
         "--data-dir",
         type=pathlib.Path,
-        default=DATA_DIR,
-        help="Directory holding cached pagecounts and intermediate data "
-        "(default: %(default)s).",
+        default=default_data_dir(),
+        help=data_dir_help,
     )
 
     list_parser = subparsers.add_parser(

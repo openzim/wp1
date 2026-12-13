@@ -19,6 +19,9 @@ COPY . .
 
 ENV PYTHONPATH=/app
 ENV FILE_PATH_PAGEVIEWS=/data/pageviews
+# For runs with the container's environment (docker exec). Cron strips it, so
+# the monthly job passes --data-dir as well (see #1394).
+ENV SELECTION_TOOLS_DATA_DIR=/data
 
 
 RUN mkdir -p /etc/cron.monthly && \

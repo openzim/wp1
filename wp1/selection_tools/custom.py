@@ -1,5 +1,5 @@
 import shutil
-from wp1.selection_tools.constants import DATA_DIR
+from wp1.selection_tools.constants import BUNDLED_DATA_DIR
 from wp1.selection_tools.projects_list import (
     build_translated_list,
 )
@@ -26,7 +26,7 @@ def build_custom_selections(
                 )
 
     # Copy hardcoded selections baked into the package
-    lang_dir = DATA_DIR / lang_code
+    lang_dir = BUNDLED_DATA_DIR / lang_code
     if lang_dir.is_dir():
         for src in lang_dir.iterdir():
             if src.is_file():
