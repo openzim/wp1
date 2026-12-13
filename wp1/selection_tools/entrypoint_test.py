@@ -362,7 +362,23 @@ class CheckUploadTargetTest(unittest.TestCase):
         args = mock_run.call_args.args[0]
         self.assertEqual(["ssh", "-p", "2222"], args[:3])
         self.assertIn("BatchMode=yes", args)
+        self.assertIn("StrictHostKeyChecking=yes", args)
         self.assertEqual(["upload.example.org", "test -d /srv/wp1"], args[-2:])
+
+    def test_unknown_host_key(self, mock_run):
+        (self.base_dir / "remote").write_text("upload.example.org:2222:/srv/wp1\n")
+        mock_run.return_value = subprocess.CompletedProcess(
+            [],
+            255,
+            "",
+            "No ED25519 host key is known for [upload.example.org]:2222 and you"
+            " have requested strict checking.\nHost key verification failed.\n",
+        )
+
+        with self.assertRaisesRegex(
+            Wp1Error, r"ssh-keyscan -p 2222 upload\.example\.org"
+        ):
+            entrypoint.check_upload_target()
 
     def test_no_remote_file(self, mock_run):
         with self.assertRaises(Wp1Error):
@@ -394,6 +410,7 @@ class UploadDirTest(unittest.TestCase):
 
         self.assertEqual(3, mock_run.call_count)
         self.assertEqual("scp", mock_run.call_args.args[0][0])
+        self.assertIn("StrictHostKeyChecking=yes", mock_run.call_args.args[0])
         self.assertEqual([call(60), call(120)], mock_sleep.call_args_list)
 
     def test_gives_up(self, mock_run, mock_sleep):

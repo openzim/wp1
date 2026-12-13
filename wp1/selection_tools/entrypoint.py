@@ -384,11 +384,13 @@ def _parse_remote_config(text: str) -> RemoteConfig:
 
 # Attempts at the upload alone, waiting 1, 2, then 3 minutes between them.
 UPLOAD_ATTEMPTS = 4
-# BatchMode: fail instead of prompting for a password under cron. The rest
+# BatchMode: fail instead of prompting for a password under cron.
+# StrictHostKeyChecking: connect only if the host's key is already in
+# ~/.ssh/known_hosts, instead of trusting whatever key it presents. The rest
 # stop a connection that cannot be made, or that stalls, from hanging the run.
 _SSH_OPTIONS = [
     "-o",
-    "StrictHostKeyChecking=no",
+    "StrictHostKeyChecking=yes",
     "-o",
     "BatchMode=yes",
     "-o",
@@ -404,7 +406,8 @@ def check_upload_target() -> RemoteConfig:
     """Read the upload target and check it can be reached, before any build.
 
     A build takes hours and its upload comes last, so a missing `remote` file,
-    a rejected key or a missing directory is caught here instead.
+    an unknown host key, a rejected key or a missing directory is caught here
+    instead.
     """
     remote_fp = BASE_DIR / "remote"
     try:
@@ -426,6 +429,12 @@ def check_upload_target() -> RemoteConfig:
     )
     if result.returncode != 0:
         reason = result.stderr.strip() or "the directory does not exist"
+        if "Host key verification failed" in reason:
+            reason += (
+                f"\nAdd the key of {config.host} to ~/.ssh/known_hosts"
+                f" (ssh-keyscan -p {config.port} {config.host}, then check its"
+                " fingerprint)"
+            )
         raise Wp1Error(
             f"Cannot upload to {config.host}:{config.path} on port {config.port}:"
             f" {reason}"
