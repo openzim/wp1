@@ -104,9 +104,11 @@ services:
       - 80:80
       - 443:443
     logging:
-      driver: 'none'
+      # Keep a bounded amount of logs for diagnosing proxy/certificate issues.
+      driver: 'json-file'
       options:
-        max-size: '10k'
+        max-file: '2'
+        max-size: '10m'
     restart: always
 
   letsencrypt:
@@ -120,9 +122,11 @@ services:
       - '/var/local/vhost.d:/etc/nginx/vhost.d'
       - '/data/html:/usr/share/nginx/html'
     logging:
-      driver: 'none'
+      # Keep a bounded amount of logs for diagnosing proxy/certificate issues.
+      driver: 'json-file'
       options:
-        max-size: '10k'
+        max-file: '2'
+        max-size: '10m'
     restart: always
 
   backup:

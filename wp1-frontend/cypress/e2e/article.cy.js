@@ -72,7 +72,7 @@ describe('the article page', () => {
       .should('have.attr', 'href')
       .and(
         'match',
-        /#\/selections\/new\?source=wikiproject_query&wikiproject=Alien&quality=B-Class$/
+        /#\/selections\/new\?source=wikiproject_query&wikiproject=Alien&quality=B-Class&name=Alien(%20|\+)B-Class$/
       );
   });
 

@@ -4,6 +4,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import attr
 
+from wp1.config import override_settings
 from wp1.exceptions import ZimFarmError
 from wp1.models.wp10.builder import Builder
 from wp1.models.wp10.zim_schedule import ZimSchedule
@@ -1647,6 +1648,24 @@ class BuildersTest(BaseWebTestcase):
                 "active_schedule": ANY,
             },
             rv.get_json(),
+        )
+
+    @override_settings(ZIMFARM_UI_URL="https://farm.example.org")
+    def test_zimfarm_status_links_to_zimfarm_ui(self):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self._insert_zim_schedule(
+            schedule_id=b"schedule_123",
+            builder_id=builder_id.encode("utf-8"),
+            rq_job_id=b"task-id-1234",
+            last_updated_at="20240101000000",
+        )
+        with self.app.test_client() as client:
+            rv = client.get("/v1/builders/%s/zim/status" % builder_id)
+        self.assertEqual("200 OK", rv.status)
+        self.assertEqual(
+            "https://farm.example.org/pipeline/task-id-1234",
+            rv.get_json()["error_url"],
         )
 
     def test_zimfarm_status_with_flavour(self):

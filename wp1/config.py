@@ -363,6 +363,16 @@ class Settings:
         section="Zimfarm",
         required_in_production=True,
     )
+    ZIMFARM_UI_URL: str | None = _field(
+        None,
+        section="Zimfarm",
+        commented=True,
+        help=(
+            "Base URL of the Zim Farm web UI, e.g. https://farm.openzim.org.\n"
+            "When set, failed ZIM tasks link to the task's pipeline page there\n"
+            "instead of the raw API response."
+        ),
+    )
     ZIMFARM_AUTH_MODE: str = _field(
         "local",
         section="Zimfarm",
@@ -446,8 +456,9 @@ class Settings:
         os.path.join(tempfile.gettempdir(), "pageviews"),
         section="File paths",
         help=(
-            "Path where the pageviews.bz2 file (~3GB) will be downloaded and "
-            "cached.\nThis file is used to calculate article view statistics."
+            "Directory where the monthly pageviews dump (3-6 GB) is downloaded, "
+            "cached and\nsplit into one file per Wikipedia (about as much again). "
+            "It is used to\ncalculate article view statistics."
         ),
     )
 

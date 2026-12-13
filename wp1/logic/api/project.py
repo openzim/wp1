@@ -16,6 +16,29 @@ CATEGORY_NS_STR = config["CATEGORY_NS"]
 
 RE_EXTRA = re.compile(r"extra(\d)-(.+)")
 
+# The canonical template is "Template:Release version parameters"; on enwiki
+# "Template:ReleaseVersionParameters" is a redirect to it. Both must be
+# recognized, since editors may transclude either.
+RVP_TEMPLATE_NAMES = frozenset(
+    ("Release version parameters", "ReleaseVersionParameters")
+)
+RE_TEMPLATE_PREFIX = re.compile(r"^\s*template\s*:", re.IGNORECASE)
+
+
+def _normalize_template_name(name):
+    """Normalize a template name the way MediaWiki resolves titles.
+
+    Strips an optional "Template:" prefix, treats underscores as spaces,
+    collapses runs of whitespace and uppercases the first letter.
+    """
+    name = RE_TEMPLATE_PREFIX.sub("", str(name))
+    name = " ".join(name.replace("_", " ").split())
+    return name[:1].upper() + name[1:]
+
+
+def _is_rvp_template(template):
+    return _normalize_template_name(template.name) in RVP_TEMPLATE_NAMES
+
 
 def get_extra_assessments(project_name):
     ans = {"extra": {}}
@@ -32,7 +55,7 @@ def get_extra_assessments(project_name):
 
     template = None
     for candidate_template in wikicode.filter_templates():
-        if candidate_template.name.strip() == "ReleaseVersionParameters":
+        if _is_rvp_template(candidate_template):
             template = candidate_template
             break
 

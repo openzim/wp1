@@ -312,7 +312,20 @@ export default {
       if (this.articlePattern) {
         query.pattern = this.articlePattern;
       }
+      query.name = this.suggestedSelectionName;
       return { path: '/selections/new', query: query };
+    },
+    // A default name for "Save as selection" built from the filters, like
+    // "Baseball C-Class Mid", so the user doesn't have to type one.
+    suggestedSelectionName: function () {
+      const parts = [(this.projectId || '').replace(/_/g, ' ')];
+      if (this.quality) {
+        parts.push(this.quality);
+      }
+      if (this.importance) {
+        parts.push(this.importance.replace(/-Class$/, ''));
+      }
+      return parts.join(' ').trim();
     },
     tsvUrl: function () {
       const url = this.articlesUrl(false);
