@@ -1412,13 +1412,23 @@ class UpdateProjectRecordTest(BaseWpOneDbTest):
         logic_project.update_project_record(self.wp10db, self.project, self.metadata)
 
     def test_metadata_correct(self):
-        self.assertEqual(
-            self.metadata["homepage"], self.project.wikipage.decode("utf-8")
-        )
-        self.assertEqual(
-            self.metadata["shortname"], self.project.shortname.decode("utf-8")
-        )
-        self.assertEqual(self.metadata["parent"], self.project.parent.decode("utf-8"))
+        saved = logic_project.get_project_by_name(self.wp10db, b"Test")
+        self.assertEqual(b"/homepage", saved.p_wikipage)
+        self.assertEqual(b"Test", saved.p_shortname)
+        self.assertEqual(b"Nothing", saved.p_parent)
+
+    def test_upload_timestamp_saved(self):
+        saved = logic_project.get_project_by_name(self.wp10db, b"Test")
+        self.assertEqual(b"00000000000000", saved.p_upload_timestamp)
+
+    def test_missing_metadata_saved_as_null(self):
+        project = Project(p_project=b"Bare", p_timestamp=b"20100101000000")
+        logic_project.update_project_record(self.wp10db, project, {"extra": {}})
+
+        saved = logic_project.get_project_by_name(self.wp10db, b"Bare")
+        self.assertIsNone(saved.p_wikipage)
+        self.assertIsNone(saved.p_shortname)
+        self.assertIsNone(saved.p_parent)
 
     def test_count(self):
         self.assertEqual(8, self.project.p_count)
