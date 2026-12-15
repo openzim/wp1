@@ -5,7 +5,6 @@ import wp1.logic.builder as logic_builder
 from wp1.logic import util as logic_util
 from wp1.exceptions import (
     ObjectNotFoundError,
-    Wp1FatalMetaSelectionError,
     Wp1FatalSelectionError,
     Wp1MetaBuilderProcessError,
     Wp1RetryableSelectionError,
@@ -232,22 +231,12 @@ class Builder(MetaBuilder):
             try:
                 builder = logic_builder.get_builder(wp10db, builder_id)
             except ObjectNotFoundError:
-                # There is nothing to fetch, and the ID means nothing to the
-                # user. Retrying can't bring the selection back, so this is
-                # fatal: the combinator has to be edited.
-                reference = {"id": None, "name": None, "model": None}
-                failures.append(
-                    (
-                        reference,
-                        Wp1FatalMetaSelectionError(
-                            "A selection in this combinator no longer exists",
-                            code="REFERENCED_SELECTION_DELETED",
-                            reason="no longer exists",
-                            action="Edit this combinator and remove it.",
-                        ),
-                    )
-                )
-                continue
+                reference = {
+                    "id": None,
+                    "name": None,
+                    "model": None,
+                    "label": builder_id,
+                }
             else:
                 reference = {
                     "id": builder.id,

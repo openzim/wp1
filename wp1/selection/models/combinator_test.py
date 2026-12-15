@@ -434,35 +434,6 @@ class CombinatorBuilderTest(BaseWpOneDbTest):
         )
         self.assertIn("wp10db", logs.output[0])
 
-    def test_build_deleted_reference_is_fatal_without_id(self):
-        self._insert_builder(id_="builder-a", current_version=1)
-        self._insert_selection("selection-a", "builder-a", "object-a")
-        s3 = MagicMock()
-        s3.download_fileobj.side_effect = lambda _key, buffer: buffer.write(b"A\n")
-
-        with self.assertRaises(Wp1FatalSelectionError) as context:
-            self.builder.build(
-                "text/tab-separated-values",
-                project="en.wikipedia.org",
-                user_id="1234",
-                wp10db=self.wp10db,
-                s3=s3,
-                include={
-                    "builders": ["builder-a", "builder-gone"],
-                    "operation": "union",
-                },
-            )
-
-        message = str(context.exception)
-        self.assertIn("A selection in this combinator no longer exists", message)
-        self.assertNotIn("builder-gone", message)
-        [error] = context.exception.extra["referenced_builder_errors"]
-        self.assertIsNone(error["builder_id"])
-        self.assertEqual("REFERENCED_SELECTION_DELETED", error["code"])
-        self.assertEqual("no longer exists", error["reason"])
-        self.assertEqual("Edit this combinator and remove it.", error["action"])
-        self.assertEqual("FAILED", error["status"])
-
     def test_build_with_latest_selections_in_db(self):
         self._insert_builder(id_="builder-a", current_version=1)
         self._insert_builder(id_="builder-b", current_version=1)

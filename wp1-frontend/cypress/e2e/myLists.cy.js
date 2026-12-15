@@ -238,6 +238,24 @@ describe('the selections page', () => {
       cy.get('#retry-button').should('be.visible');
     });
 
+    it('lists the combinator selections that need attention as sentences', () => {
+      cy.intercept('GET', 'v1/builders/7368f534-27f5-4350-bfe3-23b90363df7b', {
+        fixture: 'combinator_builder_fatal_error.json',
+      });
+      cy.contains('.wp1r-railrow', 'permanent error').click();
+      cy.get('#selection-errors').contains(
+        'This combinator could not be built because some of its selections need attention:'
+      );
+      cy.get('#selection-errors li')
+        .invoke('text')
+        .should('match', /^\s*Failed Builder\s+failed to build/);
+      cy.get('#selection-errors li a').should(
+        'have.attr',
+        'href',
+        '#/selections/user/failed-builder'
+      );
+    });
+
     it('opens the delete dialog from the overflow menu', () => {
       cy.wait('@builder');
       cy.get('#overflow-button').click();
