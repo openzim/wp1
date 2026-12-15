@@ -193,12 +193,14 @@ class BuildersTest(BaseWebTestcase):
         long_description=None,
         remaining_generations=3,
         flavour=None,
+        interval=None,
     ):
         with self.wp10db.cursor() as cursor:
             cursor.execute(
                 """INSERT INTO zim_schedules (s_id, s_builder_id, s_rq_job_id, s_remaining_generations,
-                                        s_last_updated_at, s_title, s_description, s_long_description, s_email, s_flavour)
-             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                        s_last_updated_at, s_title, s_description, s_long_description, s_email, s_flavour,
+                                        s_interval)
+             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
           """,
                 (
                     schedule_id,
@@ -211,6 +213,7 @@ class BuildersTest(BaseWebTestcase):
                     long_description,
                     email,
                     flavour,
+                    interval,
                 ),
             )
         self.wp10db.commit()
@@ -1397,6 +1400,96 @@ class BuildersTest(BaseWebTestcase):
         self.assertEqual(b"FILE_READY", status["z_status"])
         self.assertEqual(b"20221225000102", status["z_updated_at"])
         patched_notify_user.assert_not_called()
+
+    @patch("wp1.web.emails.send_zim_ready_email")
+    @patch("wp1.web.emails.zimfarm.zim_file_url_for_task_id")
+    def test_update_zimfarm_status_every_scheduled_zim_sends_email(
+        self, patched_zim_file_url, patched_send_email
+    ):
+        """A schedule of N repetitions makes N+1 ZIMs, and each one sends an
+        email. Only the last email says that no other ZIM is coming."""
+        repetitions = 3
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self._insert_zim_schedule(
+            schedule_id=b"schedule_123",
+            builder_id=builder_id.encode("utf-8"),
+            remaining_generations=repetitions,
+            interval=6,
+            email=b"test@example.com",
+        )
+        # The ZIM requested right away is task-id-1234, from
+        # _insert_selections. The scheduled ones follow.
+        task_ids = ["task-id-1234"] + [
+            "scheduled-task-%d" % n for n in range(1, repetitions + 1)
+        ]
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                """INSERT INTO zim_tasks
+                     (z_selection_id, z_task_id, z_status, z_zim_schedule_id)
+                   VALUES (3, %s, 'REQUESTED', 'schedule_123')""",
+                [(task_id,) for task_id in task_ids[1:]],
+            )
+        self.wp10db.commit()
+        patched_zim_file_url.return_value = "https://download.example.com/x.zim"
+
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for task_id in task_ids:
+                rv = client.post(
+                    "/v1/builders/zim/status?token=hook-token-abc",
+                    json={
+                        "id": task_id,
+                        "status": "succeeded",
+                        "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                    },
+                )
+                self.assertEqual("204 NO CONTENT", rv.status)
+
+        self.assertEqual(
+            [6] * repetitions + [None],
+            [
+                call.kwargs["next_generation_months"]
+                for call in patched_send_email.call_args_list
+            ],
+        )
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_remaining_generations FROM zim_schedules WHERE s_id = %s",
+                (b"schedule_123",),
+            )
+            self.assertEqual(0, cursor.fetchone()["s_remaining_generations"])
+
+    @patch(
+        "wp1.logic.selection.utcnow",
+        return_value=datetime.datetime(2022, 12, 25, 0, 1, 2),
+    )
+    @patch("wp1.web.emails.respond_to_zim_task_completed")
+    def test_update_zimfarm_status_file_not_scheduled_no_email(
+        self, patched_respond, patched_utcnow
+    ):
+        """A one-off ZIM has no count, so it sends no scheduled ZIM email."""
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self._insert_zim_schedule(
+            schedule_id=b"schedule_123",
+            builder_id=builder_id.encode("utf-8"),
+            remaining_generations=None,
+            email=b"test@example.com",
+        )
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={
+                    "id": "task-id-1234",
+                    "status": "succeeded",
+                    "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                },
+            )
+            self.assertEqual("204 NO CONTENT", rv.status)
+
+        patched_respond.assert_not_called()
 
     @patch(
         "wp1.logic.selection.utcnow",
