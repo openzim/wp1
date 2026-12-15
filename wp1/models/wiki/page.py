@@ -1,6 +1,7 @@
 import attr
 
 from wp1.conf import get_conf
+from wp1.text import to_bytes
 
 config = get_conf()
 ARTICLES_LABEL_STR = config["ARTICLES_LABEL"]
@@ -29,4 +30,4 @@ class Page:
         bytes_to_replace = ("_%s_%s" % (ARTICLES_LABEL_STR, BY_QUALITY_STR)).encode(
             "utf-8"
         )
-        return self.page_title.replace(bytes_to_replace, b"")
+        return to_bytes(self.page_title).replace(bytes_to_replace, b"")
