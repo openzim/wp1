@@ -243,13 +243,18 @@ describe('the selections page', () => {
         fixture: 'combinator_builder_fatal_error.json',
       });
       cy.contains('.wp1r-railrow', 'permanent error').click();
-      cy.get('#selection-errors').contains(
-        'This combinator could not be built because some of its selections need attention:'
-      );
+      // The page also mounts a detail pane for small screens, so look at the
+      // first one only.
+      cy.get('#selection-errors')
+        .first()
+        .contains(
+          'This combinator could not be built because some of its selections need attention:'
+        );
       cy.get('#selection-errors li')
+        .first()
         .invoke('text')
         .should('match', /^\s*Failed Builder\s+failed to build/);
-      cy.get('#selection-errors li a').should(
+      cy.get('#selection-errors li a').first().should(
         'have.attr',
         'href',
         '#/selections/user/failed-builder'

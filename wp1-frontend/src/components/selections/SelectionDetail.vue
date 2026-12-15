@@ -195,9 +195,12 @@
               <span v-else>{{
                 refErr.builder_name || 'Referenced selection'
               }}</span>
-              <span>
-                {{ refErr.reason || refErr.message || 'needs attention' }}</span
-              >
+              <!-- An explicit space: the template compiler trims the
+                   whitespace around elements. -->
+              {{ ' ' }}
+              <span>{{
+                refErr.reason || refErr.message || 'needs attention'
+              }}</span>
               <div v-if="refErr.action" class="text-ink-3">
                 {{ refErr.action }}
               </div>
