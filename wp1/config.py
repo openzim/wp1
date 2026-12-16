@@ -508,6 +508,15 @@ class Settings:
             "false to cut over."
         ),
     )
+    SELECTION_TOOLS_SLACK_WEBHOOK_URL: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "Slack incoming webhook the monthly build posts to (#wp1 in "
+            "production): when a\nmonth is built, when a wiki is given up on, "
+            "and when a month is late.\nUnset: nothing is posted."
+        ),
+    )
     SELECTION_TOOLS_SSH_KEY: str | None = _field(
         None,
         section="Selection tools",

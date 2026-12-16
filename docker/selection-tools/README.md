@@ -48,17 +48,34 @@ docker exec wp1bot-redis redis-cli SMEMBERS selection-tools:2026-12:built
 docker exec wp1bot-redis redis-cli HGETALL selection-tools:2026-12:attempts
 ```
 
+## Alerts
+
+With `SELECTION_TOOLS_SLACK_WEBHOOK_URL` set in `wp1.env`, the job posts to
+`#wp1` (webhook requested in
+[kiwix/operations#853](https://github.com/kiwix/operations/issues/853)). Each
+alert is posted once per month:
+
+- The month is built, with the number of wikis.
+- A wiki failed all 8 attempts this month. For enwiki, that means nothing
+  else is built.
+- The month is still not built on the 15th. This also catches what a job
+  cannot report itself: a pageview dump published late, a job killed at its
+  2-day timeout, or a worker down for days. It needs some later job to run, so
+  a missing "built" message is the last sign of a scheduler that is down.
+
+A failed post is logged, without the webhook URL, and does not fail the job.
+
 ## Host setup
 
 All paths are on the production box. Large data must stay on the `/data` disk;
 `/srv` is on the 20 GB root disk.
 
-| Host path                             | In the container             | What                                                                |
-| ------------------------------------- | ---------------------------- | ------------------------------------------------------------------- |
-| `/data/wp1bot/wp1.env`                | environment                  | `WIKIDB_*` (replicas), `WP10DB_*` (ToolsDB), the upload target      |
-| `/data/wp1bot/selection-tools/data/`  | `/var/data/selection-tools/` | `pageviews/` (about 8 GB a month) and `work/` (builds, `en.needed`) |
-| `/data/wp1bot/selection-tools/ssh/`   | `/etc/selection-tools/ssh/`  | `id_ed25519` and `known_hosts` for the upload, read-only            |
-| `/srv/log/wp1bot/selection-tools.log` | `/var/log/wp1bot/`           | The worker's log, rotated by supervisord                            |
+| Host path                             | In the container             | What                                                                              |
+| ------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------- |
+| `/data/wp1bot/wp1.env`                | environment                  | `WIKIDB_*` (replicas), `WP10DB_*` (ToolsDB), the upload target, the Slack webhook |
+| `/data/wp1bot/selection-tools/data/`  | `/var/data/selection-tools/` | `pageviews/` (about 8 GB a month) and `work/` (builds, `en.needed`)               |
+| `/data/wp1bot/selection-tools/ssh/`   | `/etc/selection-tools/ssh/`  | `id_ed25519` and `known_hosts` for the upload, read-only                          |
+| `/srv/log/wp1bot/selection-tools.log` | `/var/log/wp1bot/`           | The worker's log, rotated by supervisord                                          |
 
 The container paths are set in `docker-compose.yml`. The upload target goes in
 `wp1.env`, because setting it is what schedules the run:
