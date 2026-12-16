@@ -69,7 +69,7 @@ SELECTION_TOOLS_UPLOAD_TARGET=wp1-selection-tools@wp1.download.openzim.org:30422
 
 The format is `user@host:port:path`, or `user@host::path` for port 22. The
 host key is always checked against `known_hosts`. A run checks the target with
-`ssh ... test -d <path>` before building anything, and fails at once if the
+`sftp` (`cd <path>`) before building anything, and fails at once if the
 key, the host key or the directory is wrong.
 
 The SSH key and `known_hosts` the Perl container uses are in

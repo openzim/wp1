@@ -1,7 +1,6 @@
 import argparse
 import logging
 import pathlib
-import shlex
 import shutil
 import subprocess
 import sys
@@ -387,7 +386,7 @@ UPLOAD_ATTEMPTS = 4
 
 
 def _ssh_options() -> list[str]:
-    """Options shared by the ssh check and the scp upload.
+    """Options shared by the sftp check and the scp upload.
 
     The host key must already be known. BatchMode: fail instead of prompting
     for a password in a job. The rest stop a connection that cannot be made,
@@ -415,22 +414,18 @@ def check_upload_target() -> RemoteConfig:
 
     A build takes hours and its upload comes last, so a missing setting, a
     rejected key, an unknown host key or a missing directory is caught here
-    instead.
+    instead. The check uses sftp: the upload account only allows scp and sftp
+    (rssh), so it cannot run a shell command.
     """
     target = get_settings().SELECTION_TOOLS_UPLOAD_TARGET
     if not target:
         raise Wp1Error("SELECTION_TOOLS_UPLOAD_TARGET is not set")
     config = _parse_remote_config(target)
 
+    quoted_path = config.path.replace("\\", "\\\\").replace('"', '\\"')
     result = subprocess.run(
-        [
-            "ssh",
-            "-p",
-            config.port,
-            *_ssh_options(),
-            config.host,
-            f"test -d {shlex.quote(config.path)}",
-        ],
+        ["sftp", "-b", "-", "-P", config.port, *_ssh_options(), config.host],
+        input=f'cd "{quoted_path}"\n',
         capture_output=True,
         text=True,
     )

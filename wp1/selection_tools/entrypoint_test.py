@@ -435,11 +435,12 @@ class CheckUploadTargetTest(unittest.TestCase):
 
         self.assertEqual(REMOTE, actual)
         args = mock_run.call_args.args[0]
-        self.assertEqual(["ssh", "-p", "2222"], args[:3])
+        self.assertEqual(["sftp", "-b", "-", "-P", "2222"], args[:5])
         self.assertIn("BatchMode=yes", args)
         self.assertIn("StrictHostKeyChecking=yes", args)
         self.assertNotIn("-i", args)
-        self.assertEqual(["upload.example.org", "test -d /srv/wp1"], args[-2:])
+        self.assertEqual("upload.example.org", args[-1])
+        self.assertEqual('cd "/srv/wp1"\n', mock_run.call_args.kwargs["input"])
 
     @override_settings(
         SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org:2222:/srv/wp1",
@@ -470,6 +471,15 @@ class CheckUploadTargetTest(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(Wp1Error, "Permission denied"):
+            entrypoint.check_upload_target()
+
+    @override_settings(SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org::/srv/nope")
+    def test_missing_directory(self, mock_run):
+        mock_run.return_value = subprocess.CompletedProcess(
+            [], 1, "", "realpath /srv/nope: No such file"
+        )
+
+        with self.assertRaisesRegex(Wp1Error, "No such file"):
             entrypoint.check_upload_target()
 
 
