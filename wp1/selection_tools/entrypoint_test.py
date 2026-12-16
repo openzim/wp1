@@ -1,3 +1,4 @@
+import datetime
 import pathlib
 import tempfile
 import unittest
@@ -416,6 +417,22 @@ class BuildSelectionsTest(unittest.TestCase):
 
         # Refused before any work, instead of publishing no projects/.
         mock_connect.assert_not_called()
+
+
+@patch(
+    "wp1.selection_tools.entrypoint.get_current_datetime",
+    return_value=datetime.datetime(2026, 12, 2),
+)
+class PublishedNameTest(unittest.TestCase):
+    @override_settings(SELECTION_TOOLS_USE_BETA_NAMING=True)
+    def test_beta_naming(self, mock_now):
+        self.assertEqual("enwikinew_2026-12", entrypoint.published_name("en"))
+        self.assertEqual("frwikinew_2026-12", entrypoint.published_name("fr"))
+
+    @override_settings(SELECTION_TOOLS_USE_BETA_NAMING=False)
+    def test_real_naming(self, mock_now):
+        self.assertEqual("enwiki_2026-12", entrypoint.published_name("en"))
+        self.assertEqual("frwiki_2026-12", entrypoint.published_name("fr"))
 
 
 REMOTE = entrypoint.RemoteConfig("upload.example.org", "2222", "/srv/wp1")

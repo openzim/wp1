@@ -474,6 +474,17 @@ def _upload_dir(base_dir: pathlib.Path, config: RemoteConfig) -> None:
             time.sleep(60 * attempt)
 
 
+def published_name(lang_code: str) -> str:
+    """The directory name a wiki's lists are uploaded under for this month.
+
+    With SELECTION_TOOLS_USE_BETA_NAMING, enwiki is published as
+    enwikinew_<YYYY-MM>, next to the Perl selection tools' enwiki_<YYYY-MM>.
+    """
+    suffix = "new" if get_settings().SELECTION_TOOLS_USE_BETA_NAMING else ""
+    month = get_current_datetime().strftime("%Y-%m")
+    return f"{lang_code}wiki{suffix}_{month}"
+
+
 def build_selections(lang_code: str, data_dir: pathlib.Path):
     upload_target = check_upload_target()
     wiki = f"{lang_code}wiki"
@@ -491,7 +502,9 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     # Create directories for storing artifacts
     logger.info(f"Creating directories for storing artifacts at {data_dir}...")
     tmp_dir = data_dir / "tmp"
-    lang_dir = tmp_dir / (wiki + "_" + get_current_datetime().strftime("%Y-%m"))
+    # Only the published name has the beta suffix: everything else is keyed on
+    # the real wiki.
+    lang_dir = tmp_dir / published_name(lang_code)
     tmp_dir.mkdir(parents=True, exist_ok=True)
     lang_dir.mkdir(parents=True, exist_ok=True)
     readme_fp = lang_dir / "README"

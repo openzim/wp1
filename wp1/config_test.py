@@ -8,6 +8,7 @@ import wp1.config
 from wp1.config import (
     Settings,
     _getenv,
+    _getenv_bool,
     _getenv_int,
     _getenv_list,
     _resolve_env,
@@ -65,6 +66,38 @@ class GetenvIntTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as ctx:
             _getenv_int("INT_KEY")
         self.assertIn("INT_KEY", str(ctx.exception))
+
+
+class GetenvBoolTest(unittest.TestCase):
+
+    def test_parses_true_and_false(self):
+        for value, expected in (
+            ("true", True),
+            ("True", True),
+            ("1", True),
+            ("yes", True),
+            ("false", False),
+            ("FALSE", False),
+            ("0", False),
+            ("no", False),
+        ):
+            with self.subTest(value=value), patch.dict(
+                "os.environ", {"BOOL_KEY": value}, clear=False
+            ):
+                self.assertIs(expected, _getenv_bool("BOOL_KEY"))
+
+    @patch.dict("os.environ", {}, clear=False)
+    def test_returns_none_when_not_set(self):
+        self.assertIsNone(_getenv_bool("MISSING_KEY"))
+
+    @patch.dict("os.environ", {"BOOL_KEY": "maybe"}, clear=False)
+    def test_raises_on_invalid_value(self):
+        with self.assertRaisesRegex(RuntimeError, "BOOL_KEY.*maybe"):
+            _getenv_bool("BOOL_KEY")
+
+    @patch.dict("os.environ", {"SELECTION_TOOLS_USE_BETA_NAMING": "false"}, clear=False)
+    def test_settings_read_bool_field(self):
+        self.assertIs(False, Settings.from_env().SELECTION_TOOLS_USE_BETA_NAMING)
 
 
 class GetenvListTest(unittest.TestCase):

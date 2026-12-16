@@ -95,8 +95,17 @@ the month's progress, so it builds every language again.
 
 ## Replacing the Perl container
 
-Both containers upload to the same place, so the Python run must not be
-enabled with the production target while `wp1_selection_tools` still runs.
-To compare a month side by side, set `SELECTION_TOOLS_UPLOAD_TARGET` to another
-directory on the download host first. Then stop and remove
-`wp1_selection_tools`, and point the target back at `/data/wp1/`.
+Both containers upload to `/data/wp1/`. While `SELECTION_TOOLS_USE_BETA_NAMING`
+is on (the default), the Python run publishes each wiki as
+`<lang>wikinew_<YYYY-MM>/` (`enwikinew_2026-12/`), next to the Perl container's
+`<lang>wiki_<YYYY-MM>/`, so the two never overwrite each other. Only the
+published name changes: the build itself still runs as `<lang>wiki`.
+
+1. Set `SELECTION_TOOLS_UPLOAD_TARGET` to the production `/data/wp1/` and leave
+   `SELECTION_TOOLS_USE_BETA_NAMING` unset.
+2. For a month, compare each `<lang>wikinew_<month>/` with the Perl
+   `<lang>wiki_<month>/` next to it.
+3. Stop and remove `wp1_selection_tools`, then set
+   `SELECTION_TOOLS_USE_BETA_NAMING=false` in `wp1.env`. The next month is
+   published under the real names.
+4. Delete the `*wikinew_*` directories from the download host.

@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from wp1 import db
 from wp1.base_db_test import BaseCombinedDbTest
+from wp1.config import override_settings
 from wp1.selection_tools import entrypoint
 from wp1.selection_tools.models import LangLink
 
@@ -118,6 +119,9 @@ class BuildSelectionsTest(BaseCombinedDbTest):
         super().setUp()
         self.dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.data_dir = self.dir / "data"
+        # Beta naming changes only the uploaded name: enwiki's steps, and the
+        # other wikis reading enwiki's output, must work the same.
+        self.enterContext(override_settings(SELECTION_TOOLS_USE_BETA_NAMING=True))
         self._insert_wiki()
         self._write_pageviews()
 
@@ -208,7 +212,7 @@ class BuildSelectionsTest(BaseCombinedDbTest):
 
     def _build(self, lang):
         entrypoint.build_selections(lang, self.data_dir)
-        return read(self.dir / "uploaded" / f"{lang}wiki")
+        return read(self.dir / "uploaded" / f"{lang}wikinew")
 
     def test_enwiki(self):
         actual = self._build("en")

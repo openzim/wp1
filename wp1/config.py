@@ -57,6 +57,21 @@ def _getenv_int(key, *, default=None, required=False):
         )
 
 
+def _getenv_bool(key):
+    value = _getenv(key)
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    if normalized in ("1", "true", "yes", "on"):
+        return True
+    if normalized in ("0", "false", "no", "off"):
+        return False
+    raise RuntimeError(
+        f"Invalid boolean value for {key}: '{value}'. Use true or false. "
+        f"Check your .env file or environment."
+    )
+
+
 def _getenv_list(key, *, default=None, separator=","):
     value = _getenv(key)
     if value is None:
@@ -133,7 +148,7 @@ def _field(
 ):
     """A Settings field carrying its env schema in attrs metadata.
 
-    kind: "str" | "int" | "list" | "env" (the Environment enum) | "code"
+    kind: "str" | "int" | "bool" | "list" | "env" (the Environment enum) | "code"
       ("code" fields are not env-backed and are skipped by both from_env
       and the example generator).
     env_key: environment variable name; defaults to the attribute name.
@@ -482,6 +497,17 @@ class Settings:
             "wp1-selection-tools@wp1.download.openzim.org:30422:/data/wp1/"
         ),
     )
+    SELECTION_TOOLS_USE_BETA_NAMING: bool = _field(
+        True,
+        kind="bool",
+        section="Selection tools",
+        help=(
+            "Publish each wiki under a trial name, <lang>wikinew_<YYYY-MM> "
+            "instead of\n<lang>wiki_<YYYY-MM>, so a trial run sits next to the "
+            "Perl selection tools'\noutput instead of overwriting it. Set to "
+            "false to cut over."
+        ),
+    )
     SELECTION_TOOLS_SSH_KEY: str | None = _field(
         None,
         section="Selection tools",
@@ -556,6 +582,8 @@ def _read_field(f):
         return _UNSET
     if kind == "int":
         return _getenv_int(key)
+    if kind == "bool":
+        return _getenv_bool(key)
     if kind == "list":
         return _getenv_list(key)
     return _getenv(key)
@@ -757,6 +785,8 @@ def _example_value(f):
         return "development"
     if f.metadata["kind"] == "list":
         return ",".join(default)
+    if f.metadata["kind"] == "bool":
+        return "true" if default else "false"
     if default is None:
         return ""
     return str(default)
