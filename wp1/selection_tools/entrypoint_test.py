@@ -5,6 +5,7 @@ import subprocess
 from unittest.mock import call, patch
 
 from wp1.base_db_test import BaseWpOneDbTest
+from wp1.config import override_settings
 from wp1.exceptions import Wp1Error, Wp1ScoreProcessingError
 from wp1.selection_tools import entrypoint
 from wp1.selection_tools.models import ArticleRating, WikiLang
@@ -242,6 +243,25 @@ class BuildTopSelectionsTest(unittest.TestCase):
 
 
 LANGS = [WikiLang("English", "en", 7000000), WikiLang("French", "fr", 2700000)]
+DATA_DIR = pathlib.Path("/unused")
+
+
+class FakeProgress:
+    def __init__(self, built=(), attempts=None):
+        self.built = set(built)
+        self.attempts_by_lang = dict(attempts or {})
+
+    def is_built(self, lang_code):
+        return lang_code in self.built
+
+    def attempts(self, lang_code):
+        return self.attempts_by_lang.get(lang_code, 0)
+
+    def record_attempt(self, lang_code):
+        self.attempts_by_lang[lang_code] = self.attempts(lang_code) + 1
+
+    def mark_built(self, lang_code):
+        self.built.add(lang_code)
 
 
 @patch("wp1.selection_tools.entrypoint.time.sleep")
@@ -263,7 +283,7 @@ class BuildAllSelectionsTest(unittest.TestCase):
         self.mock_check.side_effect = Wp1Error("Cannot upload")
 
         with self.assertRaises(Wp1Error):
-            entrypoint.build_all_selections()
+            entrypoint.build_all_selections(DATA_DIR)
 
         # Checked before the dump is downloaded, and before any build.
         mock_prepare.assert_not_called()
@@ -273,7 +293,7 @@ class BuildAllSelectionsTest(unittest.TestCase):
         mock_prepare.side_effect = Wp1ScoreProcessingError("truncated")
 
         with self.assertRaises(Wp1ScoreProcessingError):
-            entrypoint.build_all_selections()
+            entrypoint.build_all_selections(DATA_DIR)
 
         mock_build.assert_not_called()
 
@@ -287,7 +307,7 @@ class BuildAllSelectionsTest(unittest.TestCase):
         mock_build.side_effect = build
 
         with self.assertLogs(entrypoint.logger, level="INFO") as logs:
-            failed = entrypoint.build_all_selections()
+            failed = entrypoint.build_all_selections(DATA_DIR)
 
         self.assertEqual(["fr"], failed)
         # French gets its four attempts and German is still built.
@@ -306,7 +326,7 @@ class BuildAllSelectionsTest(unittest.TestCase):
 
         mock_build.side_effect = build
 
-        failed = entrypoint.build_all_selections()
+        failed = entrypoint.build_all_selections(DATA_DIR)
 
         self.assertEqual(["en"], failed)
         # The other wikis need enwiki's project lists, so none is built.
@@ -320,12 +340,69 @@ class BuildAllSelectionsTest(unittest.TestCase):
     ):
         mock_build.side_effect = [Exception("boom"), None, None]
 
-        failed = entrypoint.build_all_selections()
+        failed = entrypoint.build_all_selections(DATA_DIR)
 
         self.assertEqual([], failed)
         self.assertEqual(
             ["en", "en", "fr"], [call.args[0] for call in mock_build.call_args_list]
         )
+
+    def test_progress_skips_built_languages(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        progress = FakeProgress(built=["en"])
+
+        failed = entrypoint.build_all_selections(DATA_DIR, progress=progress)
+
+        self.assertEqual([], failed)
+        self.assertEqual(["fr"], [call.args[0] for call in mock_build.call_args_list])
+        self.assertEqual({"en", "fr"}, progress.built)
+        self.assertEqual({"fr": 1}, progress.attempts_by_lang)
+
+    def test_progress_records_failed_attempts(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        def build(lang, data_dir):
+            if lang == "fr":
+                raise Exception("boom")
+
+        mock_build.side_effect = build
+        progress = FakeProgress()
+
+        failed = entrypoint.build_all_selections(DATA_DIR, progress=progress)
+
+        self.assertEqual(["fr"], failed)
+        self.assertEqual({"en"}, progress.built)
+        self.assertEqual({"en": 1, "fr": 4}, progress.attempts_by_lang)
+
+    def test_progress_gives_up_after_monthly_attempts(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        mock_build.side_effect = Exception("boom")
+        # French has two attempts left this month.
+        progress = FakeProgress(
+            built=["en"], attempts={"fr": entrypoint.MAX_ATTEMPTS_PER_MONTH - 2}
+        )
+
+        failed = entrypoint.build_all_selections(DATA_DIR, progress=progress)
+
+        self.assertEqual(["fr"], failed)
+        self.assertEqual(
+            ["fr", "fr"], [call.args[0] for call in mock_build.call_args_list]
+        )
+        self.assertEqual(
+            entrypoint.MAX_ATTEMPTS_PER_MONTH, progress.attempts_by_lang["fr"]
+        )
+
+    def test_progress_english_given_up_stops_the_run(
+        self, mock_prepare, mock_build, mock_langs, mock_sleep
+    ):
+        progress = FakeProgress(attempts={"en": entrypoint.MAX_ATTEMPTS_PER_MONTH})
+
+        failed = entrypoint.build_all_selections(DATA_DIR, progress=progress)
+
+        self.assertEqual(["en"], failed)
+        mock_build.assert_not_called()
 
 
 class BuildSelectionsTest(unittest.TestCase):
@@ -346,37 +423,63 @@ REMOTE = entrypoint.RemoteConfig("upload.example.org", "2222", "/srv/wp1")
 
 @patch("wp1.selection_tools.entrypoint.subprocess.run")
 class CheckUploadTargetTest(unittest.TestCase):
-    def setUp(self):
-        self.base_dir = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(
-            patch("wp1.selection_tools.entrypoint.BASE_DIR", self.base_dir)
-        )
-
+    @override_settings(
+        SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org:2222:/srv/wp1",
+        SELECTION_TOOLS_SSH_KEY=None,
+        SELECTION_TOOLS_KNOWN_HOSTS=None,
+    )
     def test_reachable(self, mock_run):
-        (self.base_dir / "remote").write_text("upload.example.org:2222:/srv/wp1\n")
         mock_run.return_value = subprocess.CompletedProcess([], 0, "", "")
 
         actual = entrypoint.check_upload_target()
 
         self.assertEqual(REMOTE, actual)
         args = mock_run.call_args.args[0]
-        self.assertEqual(["ssh", "-p", "2222"], args[:3])
+        self.assertEqual(["sftp", "-b", "-", "-P", "2222"], args[:5])
         self.assertIn("BatchMode=yes", args)
-        self.assertEqual(["upload.example.org", "test -d /srv/wp1"], args[-2:])
+        self.assertIn("StrictHostKeyChecking=yes", args)
+        self.assertNotIn("-i", args)
+        self.assertEqual("upload.example.org", args[-1])
+        self.assertEqual('cd "/srv/wp1"\n', mock_run.call_args.kwargs["input"])
 
-    def test_no_remote_file(self, mock_run):
-        with self.assertRaises(Wp1Error):
+    @override_settings(
+        SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org:2222:/srv/wp1",
+        SELECTION_TOOLS_SSH_KEY="/keys/id_ed25519",
+        SELECTION_TOOLS_KNOWN_HOSTS="/keys/known_hosts",
+    )
+    def test_key_and_known_hosts(self, mock_run):
+        mock_run.return_value = subprocess.CompletedProcess([], 0, "", "")
+
+        entrypoint.check_upload_target()
+
+        args = mock_run.call_args.args[0]
+        self.assertEqual("/keys/id_ed25519", args[args.index("-i") + 1])
+        self.assertIn("UserKnownHostsFile=/keys/known_hosts", args)
+        self.assertIn("StrictHostKeyChecking=yes", args)
+
+    @override_settings(SELECTION_TOOLS_UPLOAD_TARGET=None)
+    def test_no_target(self, mock_run):
+        with self.assertRaisesRegex(Wp1Error, "SELECTION_TOOLS_UPLOAD_TARGET"):
             entrypoint.check_upload_target()
 
         mock_run.assert_not_called()
 
+    @override_settings(SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org::/srv/wp1")
     def test_unreachable(self, mock_run):
-        (self.base_dir / "remote").write_text("upload.example.org::/srv/wp1\n")
         mock_run.return_value = subprocess.CompletedProcess(
             [], 255, "", "Permission denied (publickey)."
         )
 
         with self.assertRaisesRegex(Wp1Error, "Permission denied"):
+            entrypoint.check_upload_target()
+
+    @override_settings(SELECTION_TOOLS_UPLOAD_TARGET="upload.example.org::/srv/nope")
+    def test_missing_directory(self, mock_run):
+        mock_run.return_value = subprocess.CompletedProcess(
+            [], 1, "", "realpath /srv/nope: No such file"
+        )
+
+        with self.assertRaisesRegex(Wp1Error, "No such file"):
             entrypoint.check_upload_target()
 
 

@@ -18,7 +18,7 @@ from pymysql.cursors import Cursor
 
 from wp1.config import get_settings
 from wp1.constants import WP1_USER_AGENT
-from wp1.exceptions import Wp1ScoreProcessingError
+from wp1.exceptions import Wp1PageviewsNotPublishedError, Wp1ScoreProcessingError
 from wp1.selection_tools.models import (
     PageLangLinkCount,
     PageLinkCount,
@@ -245,6 +245,8 @@ def download_pageviews() -> None:
         stream=True,
         timeout=60,
     ) as r:
+        if r.status_code == 404:
+            raise Wp1PageviewsNotPublishedError(f"{r.url} is not published yet")
         r.raise_for_status()
         try:
             with open(part_filepath, "wb") as f:

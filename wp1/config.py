@@ -462,6 +462,40 @@ class Settings:
         ),
     )
 
+    # --- Selection tools ---
+    SELECTION_TOOLS_DATA_DIR: str = _field(
+        os.path.join(tempfile.gettempdir(), "wp1-selection-tools"),
+        section="Selection tools",
+        help=(
+            "Working directory of the selection list builds: each wiki's "
+            "output until it is\nuploaded, and enwiki's lists that the other "
+            "wikis are translated from."
+        ),
+    )
+    SELECTION_TOOLS_UPLOAD_TARGET: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "Where the built lists are copied with scp, as user@host:port:path "
+            "(or\nuser@host::path for port 22). Setting it also schedules the "
+            "monthly build in\nproduction (cron_config.py). Production: "
+            "wp1-selection-tools@wp1.download.openzim.org:30422:/data/wp1/"
+        ),
+    )
+    SELECTION_TOOLS_SSH_KEY: str | None = _field(
+        None,
+        section="Selection tools",
+        help="Private key for the upload. Unset: ssh's default keys.",
+    )
+    SELECTION_TOOLS_KNOWN_HOSTS: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "known_hosts file holding the upload host's key, which is always "
+            "checked.\nUnset: ssh's default known_hosts."
+        ),
+    )
+
     # --- Update process ---
     SUPPRESS_RATING_LOGS: int | None = _field(
         0,
@@ -703,6 +737,10 @@ _SECTION_DOCS = {
         "are ready. Not required for development."
     ),
     "File paths": "",
+    "Selection tools": (
+        "The monthly selection lists (wp1/selection_tools), built by the "
+        "selection-tools\nservice. See docker/selection-tools/README.md."
+    ),
     "Update process": "",
     "Logging": (
         "Configuration for the root logger. Logging is always done to "

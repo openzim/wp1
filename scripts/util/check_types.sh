@@ -41,6 +41,8 @@ TYPED_FILES=(
   wp1/selection_tools/models.py
   wp1/selection_tools/models_test.py
   wp1/selection_tools/projects_list.py
+  wp1/selection_tools/run.py
+  wp1/selection_tools/run_test.py
   wp1/selection_tools/scores.py
   wp1/selection_tools/scores_test.py
   wp1/selection_tools/selection_tools_test.py

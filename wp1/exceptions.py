@@ -127,3 +127,7 @@ class BuilderDeleteConfirmationError(Wp1Error):
 
 class Wp1ScoreProcessingError(Wp1Error):
     pass
+
+
+class Wp1PageviewsNotPublishedError(Wp1ScoreProcessingError):
+    """The month's pageview dump is not on dumps.wikimedia.org yet."""

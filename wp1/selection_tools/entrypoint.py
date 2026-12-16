@@ -1,7 +1,6 @@
 import argparse
 import logging
 import pathlib
-import shlex
 import shutil
 import subprocess
 import sys
@@ -9,14 +8,14 @@ import time
 from collections.abc import Generator
 from concurrent.futures import as_completed
 from concurrent.futures.process import ProcessPoolExecutor
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol
 
 from pymysql.connections import Connection
 
 from wp1 import app_logging, wikilang_db
+from wp1.config import get_settings
 from wp1.exceptions import Wp1Error
 from wp1.selection_tools import write_tsv_rows_to_file
-from wp1.selection_tools.constants import BASE_DIR, DATA_DIR
 from wp1.selection_tools.custom import build_custom_selections
 from wp1.selection_tools.models import (
     ArticleRating,
@@ -384,43 +383,49 @@ def _parse_remote_config(text: str) -> RemoteConfig:
 
 # Attempts at the upload alone, waiting 1, 2, then 3 minutes between them.
 UPLOAD_ATTEMPTS = 4
-# BatchMode: fail instead of prompting for a password under cron. The rest
-# stop a connection that cannot be made, or that stalls, from hanging the run.
-_SSH_OPTIONS = [
-    "-o",
-    "StrictHostKeyChecking=no",
-    "-o",
-    "BatchMode=yes",
-    "-o",
-    "ConnectTimeout=30",
-    "-o",
-    "ServerAliveInterval=30",
-    "-o",
-    "ServerAliveCountMax=4",
-]
+
+
+def _ssh_options() -> list[str]:
+    """Options shared by the sftp check and the scp upload.
+
+    The host key must already be known. BatchMode: fail instead of prompting
+    for a password in a job. The rest stop a connection that cannot be made,
+    or that stalls, from hanging the run.
+    """
+    settings = get_settings()
+    options: list[str] = []
+    if settings.SELECTION_TOOLS_SSH_KEY:
+        options += ["-i", settings.SELECTION_TOOLS_SSH_KEY, "-o", "IdentitiesOnly=yes"]
+    if settings.SELECTION_TOOLS_KNOWN_HOSTS:
+        options += ["-o", f"UserKnownHostsFile={settings.SELECTION_TOOLS_KNOWN_HOSTS}"]
+    for option in (
+        "StrictHostKeyChecking=yes",
+        "BatchMode=yes",
+        "ConnectTimeout=30",
+        "ServerAliveInterval=30",
+        "ServerAliveCountMax=4",
+    ):
+        options += ["-o", option]
+    return options
 
 
 def check_upload_target() -> RemoteConfig:
     """Read the upload target and check it can be reached, before any build.
 
-    A build takes hours and its upload comes last, so a missing `remote` file,
-    a rejected key or a missing directory is caught here instead.
+    A build takes hours and its upload comes last, so a missing setting, a
+    rejected key, an unknown host key or a missing directory is caught here
+    instead. The check uses sftp: the upload account only allows scp and sftp
+    (rssh), so it cannot run a shell command.
     """
-    remote_fp = BASE_DIR / "remote"
-    try:
-        config = _parse_remote_config(remote_fp.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raise Wp1Error(f"Upload target file {remote_fp} does not exist") from None
+    target = get_settings().SELECTION_TOOLS_UPLOAD_TARGET
+    if not target:
+        raise Wp1Error("SELECTION_TOOLS_UPLOAD_TARGET is not set")
+    config = _parse_remote_config(target)
 
+    quoted_path = config.path.replace("\\", "\\\\").replace('"', '\\"')
     result = subprocess.run(
-        [
-            "ssh",
-            "-p",
-            config.port,
-            *_SSH_OPTIONS,
-            config.host,
-            f"test -d {shlex.quote(config.path)}",
-        ],
+        ["sftp", "-b", "-", "-P", config.port, *_ssh_options(), config.host],
+        input=f'cd "{quoted_path}"\n',
         capture_output=True,
         text=True,
     )
@@ -452,7 +457,7 @@ def _upload_dir(base_dir: pathlib.Path, config: RemoteConfig) -> None:
                     "scp",
                     "-P",
                     config.port,
-                    *_SSH_OPTIONS,
+                    *_ssh_options(),
                     "-r",
                     str(base_dir),
                     f"{config.host}:{config.path}",
@@ -789,16 +794,43 @@ def build_selections(lang_code: str, data_dir: pathlib.Path):
     logger.info(f"Process finished for {wiki}")
 
 
+class RunProgress(Protocol):
+    """What a month's run has done so far, kept across runs."""
+
+    def is_built(self, lang_code: str) -> bool: ...
+
+    def attempts(self, lang_code: str) -> int: ...
+
+    def record_attempt(self, lang_code: str) -> None: ...
+
+    def mark_built(self, lang_code: str) -> None: ...
+
+
+# Attempts at one language within one run.
+ATTEMPTS_PER_RUN = 4
+# Attempts at one language across a month's runs, when progress is kept. An
+# attempt cut short by a deploy or the job timeout counts too.
+MAX_ATTEMPTS_PER_MONTH = 8
+
+
+def default_data_dir() -> pathlib.Path:
+    return pathlib.Path(get_settings().SELECTION_TOOLS_DATA_DIR)
+
+
 def build_all_selections(
+    data_dir: pathlib.Path,
     min_article_count: int = 0,
     offset: str | None = None,
-    data_dir: pathlib.Path = DATA_DIR,
+    progress: RunProgress | None = None,
 ) -> list[str]:
     """Build selections for every Wikipedia above ``min_article_count``.
 
     Returns the codes of the languages that could not be built. English is
     built first; if it cannot be built, the run stops there, since every other
     wiki's project lists are translated from its.
+
+    With ``progress``, languages already built this month are skipped, and a
+    language is given up on after MAX_ATTEMPTS_PER_MONTH attempts.
     """
     # Every build uploads its lists and needs the pageview dump, so a run
     # without either ends here.
@@ -813,7 +845,22 @@ def build_all_selections(
             else:
                 continue
 
-        for attempt in range(1, 5):
+        if progress is not None and progress.is_built(lang.code):
+            logger.info("Already built this month: %s", lang)
+            continue
+
+        built = False
+        for attempt in range(1, ATTEMPTS_PER_RUN + 1):
+            if progress is not None:
+                if progress.attempts(lang.code) >= MAX_ATTEMPTS_PER_MONTH:
+                    logger.error(
+                        "Giving up on %s: %d attempts this month",
+                        lang,
+                        MAX_ATTEMPTS_PER_MONTH,
+                    )
+                    break
+                progress.record_attempt(lang.code)
+
             logger.info("Run %d for %s", attempt, lang)
             try:
                 build_selections(lang.code, data_dir)
@@ -821,8 +868,12 @@ def build_all_selections(
                 logger.exception("Build failed for %s (run %d)", lang, attempt)
                 time.sleep(1)
             else:
+                built = True
+                if progress is not None:
+                    progress.mark_built(lang.code)
                 break
-        else:
+
+        if not built:
             failed.append(lang.code)
             if lang.code == "en":
                 logger.error("Stopping: the other wikis' project lists need enwiki's")
@@ -848,9 +899,8 @@ def main():
     build_parser.add_argument(
         "--data-dir",
         type=pathlib.Path,
-        default=DATA_DIR,
-        help="Directory holding cached pagecounts and intermediate data "
-        "(default: %(default)s).",
+        help="Working directory for the build "
+        "(default: the SELECTION_TOOLS_DATA_DIR setting).",
     )
 
     all_parser = subparsers.add_parser(
@@ -870,9 +920,8 @@ def main():
     all_parser.add_argument(
         "--data-dir",
         type=pathlib.Path,
-        default=DATA_DIR,
-        help="Directory holding cached pagecounts and intermediate data "
-        "(default: %(default)s).",
+        help="Working directory for the builds "
+        "(default: the SELECTION_TOOLS_DATA_DIR setting).",
     )
 
     list_parser = subparsers.add_parser(
@@ -887,9 +936,11 @@ def main():
     args = parser.parse_args()
 
     if args.command == "build":
-        build_selections(args.lang, args.data_dir)
+        build_selections(args.lang, args.data_dir or default_data_dir())
     elif args.command == "build-all":
-        if build_all_selections(args.min_articles, args.offset, args.data_dir):
+        if build_all_selections(
+            args.data_dir or default_data_dir(), args.min_articles, args.offset
+        ):
             sys.exit(1)
     elif args.command == "list":
         for wiki_lang in get_wiki_languages_exceeding_count(args.min_articles):
