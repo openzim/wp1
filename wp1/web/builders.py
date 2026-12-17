@@ -268,6 +268,23 @@ def latest_selection_article_count_for_builder(builder_id):
     )
 
 
+def _is_positive_int(value):
+    # bool is a subclass of int, but True/False are not valid counts.
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _valid_scheduled_repetitions(scheduled_repetitions):
+    """Checks scheduled_repetitions before any Zimfarm work is started."""
+    if not isinstance(scheduled_repetitions, dict):
+        return False
+    if not _is_positive_int(scheduled_repetitions.get("repetition_period_in_months")):
+        return False
+    if not _is_positive_int(scheduled_repetitions.get("number_of_repetitions")):
+        return False
+    email = scheduled_repetitions.get("email")
+    return email is None or isinstance(email, str)
+
+
 @builders.route("/<builder_id>/zim", methods=["POST"])
 @authenticate
 def create_zim_file_for_builder(builder_id):
@@ -293,16 +310,7 @@ def create_zim_file_for_builder(builder_id):
         return flask.jsonify({"error_messages": error_messages}), 400
 
     if scheduled_repetitions not in (None, {}):
-        if not (
-            isinstance(scheduled_repetitions, dict)
-            and all(
-                k in scheduled_repetitions
-                for k in (
-                    "repetition_period_in_months",
-                    "number_of_repetitions",
-                )
-            )
-        ):
+        if not _valid_scheduled_repetitions(scheduled_repetitions):
             return "Invalid or missing fields in scheduled_repetitions", 400
 
     # Set scheduled_repetitions to None if it's an empty dict
