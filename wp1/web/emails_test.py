@@ -334,6 +334,62 @@ class EmailsTest(BaseWpOneDbTest):
             next_generation_months=None,  # Should be None when no remaining generations
         )
 
+    @override_settings(
+        CLIENT_HOMEPAGE="https://wp1.example.org/#/",
+        MAILGUN_API_KEY="test-api-key",
+        MAILGUN_URL="https://api.mailgun.net/v3/test.com/messages",
+    )
+    @patch("wp1.web.emails.requests.post")
+    @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")
+    @patch("wp1.zimfarm.requests.get")
+    def test_respond_to_zim_task_completed_final_generation_transition(
+        self, patched_get, mock_get_username, mock_post
+    ):
+        """Test 1 -> 0 transition omits next generation notice in rendered email."""
+        final_schedule = ZimSchedule(
+            s_id=str(uuid.uuid4()).encode("utf-8"),
+            s_builder_id=b"test-builder-id",
+            s_email=b"test@example.com",
+            s_rq_job_id=b"test-job-id-final",
+            s_last_updated_at=utcnow().strftime(TS_FORMAT_WP10).encode("utf-8"),
+            s_interval=3,
+            s_remaining_generations=1,
+            s_title=b"Test ZIM File",
+            s_description=b"Test description",
+            s_long_description=b"Test long description",
+            s_email_confirmation_token=None,
+        )
+        zim_schedules.insert_zim_schedule(self.wp10db, final_schedule)
+
+        resp = MagicMock()
+        resp.json.return_value = {
+            "config": {"warehouse_path": "/wikipedia"},
+            "files": {"foo.zim": {"name": "foo.zim"}},
+        }
+        patched_get.return_value = resp
+        mock_get_username.return_value = "testuser"
+        mock_post_resp = Mock()
+        mock_post_resp.status_code = 200
+        mock_post.return_value = mock_post_resp
+
+        respond_to_zim_task_completed(self.wp10db, self.zim_task, final_schedule)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_remaining_generations FROM zim_schedules WHERE s_id = %s",
+                (final_schedule.s_id,),
+            )
+            row = cursor.fetchone()
+            self.assertEqual(0, row["s_remaining_generations"])
+
+        self.assertEqual(0, final_schedule.s_remaining_generations)
+        mock_post.assert_called_once()
+        email_html = mock_post.call_args.kwargs["data"]["html"]
+        self.assertNotIn("Next Scheduled Generation", email_html)
+        self.assertNotIn(
+            "Your next ZIM file will be automatically generated", email_html
+        )
+
     @patch("wp1.web.emails.send_zim_ready_email")
     @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")
     @patch("wp1.zimfarm.requests.get")
