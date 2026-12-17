@@ -1,3 +1,4 @@
+import hmac
 import logging
 import requests
 
@@ -368,14 +369,68 @@ def zimfarm_status(builder_id):
     return response
 
 
+def _is_valid_zimfarm_hook_token(expected_token, provided_token):
+    """Return True only when both tokens are non-empty strings that match."""
+    if not expected_token or not provided_token:
+        return False
+    return hmac.compare_digest(
+        provided_token.encode("utf-8"), expected_token.encode("utf-8")
+    )
+
+
+def _handle_zimfarm_task_failure(wp10db, task_id, status):
+    """Mark a ZIM task FAILED and notify the user if it was a failed scheduled run."""
+    logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
+    if status != "failed":
+        return
+
+    zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
+    if zim_task is None or zim_task.z_zim_schedule_id is None:
+        return
+
+    zim_schedule = logic_zim_schedules.get_zim_schedule(
+        wp10db, zim_task.z_zim_schedule_id
+    )
+    if zim_schedule is not None:
+        emails.notify_user_for_failed_scheduled_zim(
+            wp10db, zim_schedule, schedule_ended=False
+        )
+
+
+def _handle_zimfarm_uploaded_zim(wp10db, task_id):
+    """Mark a ZIM task FILE_READY and trigger completion handling if scheduled."""
+    logic_selection.update_zimfarm_task(
+        wp10db, task_id, "FILE_READY", set_updated_now=True
+    )
+
+    zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
+    if zim_task is None or zim_task.z_zim_schedule_id is None:
+        return "Error: ZIM not found for task_id %s" % task_id, 500
+
+    zim_schedule = logic_zim_schedules.get_zim_schedule(
+        wp10db, zim_task.z_zim_schedule_id
+    )
+    if zim_schedule is None:
+        return "Error: ZIM not found for task_id %s" % task_id, 500
+
+    if (
+        zim_schedule.s_remaining_generations is not None
+        and zim_schedule.s_remaining_generations > 0
+    ):
+        emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)
+    return "", 204
+
+
 @builders.route("/zim/status", methods=["POST"])
 def update_zimfarm_status():
     token = get_settings().ZIMFARM_HOOK_TOKEN
     provided_token = flask.request.args.get("token")
-    if token and provided_token != token:
+    if not _is_valid_zimfarm_hook_token(token, provided_token):
         flask.abort(403, "Missing or invalid token")
 
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
+    if not isinstance(data, dict):
+        flask.abort(400, "Missing task id ('id') in request data")
     task_id = data.get("id")
     if task_id is None:
         flask.abort(400, "Missing task id ('id') in request data")
@@ -383,45 +438,16 @@ def update_zimfarm_status():
     wp10db = get_db("wp10db")
 
     if data.get("status") in ("failed", "cancelled", None):
-        # Update the status as FAILED and return.
-        logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
-
         # Cancelled tasks are skipped: WP1 cancels its own pending tasks when
         # a selection is rebuilt.
-        if data.get("status") == "failed":
-            zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
-            if zim_task is not None and zim_task.z_zim_schedule_id is not None:
-                zim_schedule = logic_zim_schedules.get_zim_schedule(
-                    wp10db, zim_task.z_zim_schedule_id
-                )
-                if zim_schedule is not None:
-                    emails.notify_user_for_failed_scheduled_zim(
-                        wp10db, zim_schedule, schedule_ended=False
-                    )
+        _handle_zimfarm_task_failure(wp10db, task_id, data.get("status"))
         return "", 204
 
     files = data.get("files", {})
     for key, value in files.items():
         file_status = value.get("status")
         if file_status == "uploaded" and key.endswith(".zim"):
-            # Update the status as FILE_READY and return.
-            logic_selection.update_zimfarm_task(
-                wp10db, task_id, "FILE_READY", set_updated_now=True
-            )
-
-            zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
-            zim_schedule = logic_zim_schedules.get_zim_schedule(
-                wp10db, zim_task.z_zim_schedule_id
-            )
-            if zim_schedule is None:
-                return "Error: ZIM not found for task_id %s" % task_id, 500
-
-            if (
-                zim_schedule.s_remaining_generations is not None
-                and zim_schedule.s_remaining_generations > 0
-            ):
-                emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)
-            return "", 204
+            return _handle_zimfarm_uploaded_zim(wp10db, task_id)
 
     return "", 204
 
