@@ -1,3 +1,5 @@
+import urllib.parse
+
 import attr
 import flask
 from flask import jsonify, session
@@ -49,12 +51,59 @@ def create_user_session(identity, access_token):
     }
 
 
+def _safe_redirect_url(homepage_url, next_path):
+    """Build a redirect URL under homepage_url, falling back on unsafe next_path."""
+    if not homepage_url or not isinstance(homepage_url, str):
+        return "/"
+    if not next_path or not isinstance(next_path, str):
+        return homepage_url
+
+    next_path = next_path.strip()
+    if not next_path:
+        return homepage_url
+    if any(ord(c) < 32 or ord(c) == 127 for c in next_path):
+        return homepage_url
+    if "\\" in next_path or next_path.startswith("//"):
+        return homepage_url
+
+    parsed_next = urllib.parse.urlparse(next_path)
+    if parsed_next.scheme or parsed_next.netloc:
+        return homepage_url
+
+    relative_next = next_path[1:] if next_path.startswith("/") else next_path
+    if not relative_next or relative_next.startswith((".", "@", ":")):
+        return homepage_url
+
+    base = homepage_url if homepage_url.endswith("/") else f"{homepage_url}/"
+    candidate = f"{base}{relative_next}"
+
+    parsed_home = urllib.parse.urlparse(homepage_url)
+    parsed_target = urllib.parse.urlparse(candidate)
+
+    if (
+        parsed_target.scheme != parsed_home.scheme
+        or parsed_target.netloc != parsed_home.netloc
+        or parsed_target.username != parsed_home.username
+        or parsed_target.password != parsed_home.password
+    ):
+        return homepage_url
+    if "//" in parsed_target.path or ".." in parsed_target.path.split("/"):
+        return homepage_url
+    if not parsed_target.path.startswith(parsed_home.path or "/"):
+        return homepage_url
+    if parsed_home.fragment and (
+        not parsed_target.fragment.startswith(parsed_home.fragment)
+        or ".." in parsed_target.fragment.split("/")
+    ):
+        return homepage_url
+
+    return candidate
+
+
 def redirect_after_login():
     next_path = session.pop("next_path", None)
     homepage_url = get_homepage_url()
-    if next_path:
-        return flask.redirect(f"{homepage_url}{str(next_path)}")
-    return flask.redirect(homepage_url)
+    return flask.redirect(_safe_redirect_url(homepage_url, next_path))
 
 
 @oauth.route("/initiate")
