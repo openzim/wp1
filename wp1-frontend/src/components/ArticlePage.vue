@@ -12,7 +12,9 @@
         <div v-else>
           <router-link
             class="text-[13px]"
-            :to="`/project/${currentProject.replace(/_/g, ' ')}`"
+            :to="`/project/${encodeURIComponent(
+              currentProject.replace(/_/g, ' ')
+            )}`"
             >← {{ currentProject }} table</router-link
           >
           <div class="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -138,7 +140,7 @@ export default {
         return;
       }
       this.$router.push({
-        path: `/project/${this.currentProject}/articles`,
+        path: `/project/${encodeURIComponent(this.currentProject)}/articles`,
         query: {
           quality: selection.quality || undefined,
           importance: selection.importance || undefined,
@@ -154,7 +156,7 @@ export default {
         return;
       }
       this.$router.push({
-        path: `/project/${this.currentProject}/articles`,
+        path: `/project/${encodeURIComponent(this.currentProject)}/articles`,
         query: {
           quality: this.$route.query.quality,
           importance: this.$route.query.importance,

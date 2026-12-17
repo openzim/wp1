@@ -85,3 +85,56 @@ describe('the project page', () => {
       });
   });
 });
+
+describe('a project with a slash in its name', () => {
+  beforeEach(() => {
+    cy.intercept('v1/projects/', {
+      body: [{ last_updated: '20200308220321', name: 'AC/DC' }],
+    });
+    cy.intercept('v1/projects/AC/DC', {
+      body: { last_updated: '20200308220321', name: 'AC/DC' },
+    });
+    cy.intercept('v1/projects/AC/DC/table', {
+      fixture: 'project_table_alien.json',
+    });
+    // The global stub's * does not match the slash in AC/DC.
+    cy.intercept('v1/projects/AC/DC/category_links', {
+      fixture: 'category_links_alien.json',
+    }).as('categoryLinks');
+    cy.intercept(
+      {
+        pathname: '/v1/projects/AC/DC/articles',
+        query: { importance: 'Top-Class', quality: 'FA-Class' },
+      },
+      { fixture: 'articles_alien_top_fa.json' }
+    );
+  });
+
+  it('opens from the search, then its article list', () => {
+    cy.visit('/');
+
+    cy.get('.search').type('AC/DC');
+    cy.get('.results')
+      .children('li')
+      .eq(0)
+      .should('contain.text', 'AC/DC')
+      .click();
+
+    cy.location('hash').should('eq', '#/project/AC%2FDC');
+    cy.contains('h2', 'AC/DC');
+    cy.get('table').should('contain.text', 'Quality');
+
+    cy.get('table')
+      .contains('th', 'FA')
+      .parent('tr')
+      .find('td')
+      .first()
+      .find('a')
+      .click();
+
+    cy.location('hash').should('match', /^#\/project\/AC%2FDC\/articles\?/);
+    cy.contains('h2', 'AC/DC articles');
+    cy.get('tbody tr').should('have.length.greaterThan', 0);
+    cy.wait('@categoryLinks');
+  });
+});
