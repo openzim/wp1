@@ -888,7 +888,14 @@ class LogsTest(BaseCombinedDbTest):
             "* '''[[Testing None-a]]''' ([[Talk:Testing None-a|talk]]) "
             "removed. \n"
             "* '''[[Testing tools]]''' ([[Talk:Testing tools|talk]]) "
-            "removed. \n"
+            "removed.  Quality rating was '''B-Class'''. <span "
+            'style=\\"white-space: '
+            'nowrap;\\">([https://en.wikipedia.org/w/index.php?'
+            "title=Testing%20tools&oldid=13000 "
+            "rev] &middot; "
+            "[https://en.wikipedia.org/w/index.php?"
+            "title=Talk%3ATesting%20tools&oldid=None "
+            "t])</span>\n"
         )
 
         test_logs = [
