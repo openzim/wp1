@@ -6,7 +6,7 @@
 ! Article !! Created !! Quality !! Importance
 {% for art in articles -%}
 |-
-| [[{{art.title}}]] || {{art.created.strftime('%Y-%m-%d')}} || {{art.quality.decode('utf-8') if art.quality else ''}} || {{art.importance|importance_label if art.importance else ''}}
+| [[:{{art.title}}]] || {{art.created.strftime('%Y-%m-%d')}} || {{art.quality.decode('utf-8') if art.quality else ''}} || {{art.importance|importance_label if art.importance else ''}}
 {% endfor -%}
 |}
 {%- else -%}

@@ -1,4 +1,5 @@
 import pickle
+from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 from wp1 import npp
@@ -105,12 +106,26 @@ class NppTest(BaseCombinedDbTest):
             '{| class="wikitable sortable"\n'
             "! Article !! Created !! Quality !! Importance\n"
             "|-\n"
-            "| [[Saint Bar]] || 2026-09-15 || Start-Class || \n"
+            "| [[:Saint Bar]] || 2026-09-15 || Start-Class || \n"
             "|-\n"
-            "| [[Saint Foo]] || 2026-10-01 || Stub-Class || Low-Importance\n"
+            "| [[:Saint Foo]] || 2026-10-01 || Stub-Class || Low-Importance\n"
             "|}",
             actual,
         )
+
+    def test_create_wikicode_slash_title_is_not_subpage_link(self):
+        articles = [
+            {
+                "title": "/dev/foo",
+                "created": datetime(2026, 1, 1),
+                "quality": b"Stub-Class",
+                "importance": None,
+            }
+        ]
+
+        actual = npp.create_wikicode(b"Unix", articles)
+
+        self.assertIn("| [[:/dev/foo]] ||", actual)
 
     def test_create_wikicode_no_articles(self):
         actual = npp.create_wikicode(b"Water_polo", [])
@@ -147,7 +162,7 @@ class NppTest(BaseCombinedDbTest):
         patched_api.save_page.assert_called_once()
         call = patched_api.save_page.call_args[0]
         self.assertEqual(page, call[0])
-        self.assertIn("[[Saint Foo]]", call[1])
+        self.assertIn("[[:Saint Foo]]", call[1])
         self.assertEqual("Update New Pages Patrol article list.", call[2])
 
     @patch("wp1.npp.api")
