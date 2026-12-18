@@ -56,9 +56,9 @@ class Builder(AbstractBuilder):
                 logger.exception("Could not connect to Petscan server")
                 raise Wp1RetryableSelectionError("Could not connect to Petscan") from e
 
-            if isinstance(resp.status_code, int) and 300 <= resp.status_code < 400:
+            if 300 <= resp.status_code < 400:
                 location = resp.headers.get("Location")
-                if not isinstance(location, str) or not location:
+                if not location:
                     raise Wp1FatalSelectionError(
                         "Petscan server returned a redirect without a location"
                     )

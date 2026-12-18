@@ -31,6 +31,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_materialize(self, mock_requests_get):
+        mock_requests_get.return_value.status_code = 200
         mock_requests_get.return_value.text = self.mock_response
 
         self.builder.materialize(
@@ -42,6 +43,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build(self, mock_requests_get):
+        mock_requests_get.return_value.status_code = 200
         mock_requests_get.return_value.text = self.mock_response
 
         actual = self.builder.build(
@@ -80,6 +82,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_no_format(self, mock_requests_get):
+        mock_requests_get.return_value.status_code = 200
         mock_requests_get.return_value.text = self.mock_response
 
         self.builder.build(
@@ -94,6 +97,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_other_format(self, mock_requests_get):
+        mock_requests_get.return_value.status_code = 200
         mock_requests_get.return_value.text = self.mock_response
 
         self.builder.build(
@@ -112,6 +116,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         mock_requests_get.return_value.raise_for_status.side_effect = (
             requests.exceptions.HTTPError
         )
+        mock_requests_get.return_value.status_code = 500
         mock_requests_get.return_value.text = self.mock_response
 
         with self.assertRaises(Wp1FatalSelectionError):
@@ -292,6 +297,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_url_with_whitespace(self, mock_requests_get):
         """Test that URLs with whitespace are trimmed before building."""
+        mock_requests_get.return_value.status_code = 200
         mock_requests_get.return_value.text = self.mock_response
 
         actual = self.builder.build(
