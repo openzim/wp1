@@ -130,8 +130,19 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
-  frontend-cypress:
+  # The e2e suite is split into two shards that run in parallel. Shard a runs
+  # the specs listed in SHARD_A_SPECS (about half the suite's time on CI);
+  # shard b runs every other spec, so new spec files land there by default.
+  frontend-cypress-e2e:
     runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [a, b]
+
+    env:
+      SHARD_A_SPECS: cypress/e2e/zimFile.cy.js,cypress/e2e/editSelection.cy.js,cypress/e2e/updatePage.cy.js,cypress/e2e/combinator.cy.js
 
     steps:
       - uses: actions/checkout@v7
@@ -170,15 +181,23 @@ jobs:
             'until curl -sf http://localhost:5173/ > /dev/null; do sleep 1; done'
 
       - name: Run frontend tests
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           cd wp1-frontend
-          pnpm exec cypress run
+          if [ "$SHARD" = a ]; then
+            specs=$SHARD_A_SPECS
+          else
+            specs=$(ls cypress/e2e/*.cy.js \
+              | grep -vxF "${SHARD_A_SPECS//,/$'\n'}" | paste -sd,)
+          fi
+          pnpm exec cypress run --spec "$specs"
 
       - uses: actions/upload-artifact@v7
         continue-on-error: true
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.shard }}
           path: |
             wp1-frontend/cypress/screenshots/*
             output.log
@@ -216,3 +235,17 @@ jobs:
         with:
           name: component-screenshots
           path: wp1-frontend/cypress/screenshots/*
+
+  # Branch protection requires a check named frontend-cypress. This job keeps
+  # that name stable and fails unless every Cypress job above succeeded.
+  # always() matters: a skipped required check counts as passing.
+  frontend-cypress:
+    if: always()
+    needs: [frontend-cypress-e2e, frontend-cypress-component]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check Cypress job results
+        run: |
+          [ "${{ needs.frontend-cypress-e2e.result }}" = success ]
+          [ "${{ needs.frontend-cypress-component.result }}" = success ]
