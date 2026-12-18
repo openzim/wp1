@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import wp1.logic.builder as logic_builder
+from wp1.exceptions import UserNotAuthorizedError
 from wp1.models.wp10.builder import Builder
 from wp1.models.wp10.zim_schedule import ZimSchedule
 
@@ -203,3 +204,74 @@ class BuilderStrValuesTest(unittest.TestCase):
 
         self.assertEqual(b"frwiki", builder.b_dbname)
         cursor.execute.assert_called_once()
+
+    @patch("wp1.logic.builder.zimfarm.create_or_update_zimfarm_schedule")
+    @patch("wp1.logic.builder.get_builder")
+    def test_handle_zim_generation_other_user(self, mock_get_builder, mock_create):
+        mock_get_builder.return_value = _builder()
+
+        with self.assertRaises(UserNotAuthorizedError):
+            logic_builder.handle_zim_generation(
+                MagicMock(), MagicMock(), "builder-1", "T", "D", None, user_id=5678
+            )
+        mock_create.assert_not_called()
+
+    @patch("wp1.logic.builder.request_zim_file_task_for_builder")
+    @patch("wp1.logic.builder.zimfarm.create_or_update_zimfarm_schedule")
+    @patch("wp1.logic.builder.get_builder")
+    def test_handle_zim_generation_owner(
+        self, mock_get_builder, mock_create, mock_request
+    ):
+        mock_get_builder.return_value = _builder()
+        mock_request.return_value = MagicMock(z_task_id="task-1")
+
+        self.assertEqual(
+            "task-1",
+            logic_builder.handle_zim_generation(
+                MagicMock(), MagicMock(), "builder-1", "T", "D", None, user_id=1234
+            ),
+        )
+        mock_create.assert_called_once()
+
+    @patch("wp1.logic.builder.zimfarm.get_zimfarm_url", return_value="https://farm")
+    @patch("wp1.logic.builder.logic_zim_schedules.get_zim_schedule_by_zim_file_id")
+    @patch("wp1.logic.builder.zim_file_for_latest_selection")
+    def test_zim_file_status_for_schedule(self, mock_zim, mock_schedule, mock_url):
+        # z_status is still decoded with .decode() until #1369 merges.
+        mock_zim.return_value = MagicMock(
+            z_id=1, z_status=b"FILE_READY", z_task_id=None, z_updated_at=None
+        )
+        mock_schedule.return_value = ZimSchedule(
+            s_id="schedule-1",
+            s_builder_id="builder-1",
+            s_last_updated_at=TS,
+            s_title="Économie",
+            s_description="Desc",
+            s_long_description="Long desc",
+            s_flavour="nopic",
+        )
+
+        data = logic_builder.zim_file_status_for(MagicMock(), "builder-1")
+
+        self.assertEqual("Économie", data["title"])
+        self.assertEqual("Desc", data["description"])
+        self.assertEqual("Long desc", data["long_description"])
+        self.assertEqual("nopic", data["flavour"])
+
+    @patch("wp1.logic.builder.zimfarm.get_zimfarm_url", return_value="https://farm")
+    @patch(
+        "wp1.logic.builder.logic_zim_schedules.get_zim_schedule_by_zim_file_id",
+        return_value=None,
+    )
+    @patch("wp1.logic.builder.zim_file_for_latest_selection")
+    def test_zim_file_status_for_no_schedule(self, mock_zim, mock_schedule, mock_url):
+        mock_zim.return_value = MagicMock(
+            z_id=1, z_status=b"FILE_READY", z_task_id=None, z_updated_at=None
+        )
+
+        data = logic_builder.zim_file_status_for(MagicMock(), "builder-1")
+
+        self.assertEqual("FILE_READY", data["status"])
+        for key in ("title", "description", "long_description", "flavour"):
+            self.assertIn(key, data)
+            self.assertIsNone(data[key])
