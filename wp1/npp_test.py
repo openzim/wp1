@@ -80,7 +80,9 @@ class NppTest(BaseCombinedDbTest):
         actual = npp.get_backlog(self.redis, wikidb)
 
         self.assertEqual(expected, actual)
-        self.assertLessEqual(self.redis.ttl(npp.BACKLOG_KEY), 3600)
+        ttl = self.redis.ttl(npp.BACKLOG_KEY)
+        self.assertGreater(ttl, 0)
+        self.assertLessEqual(ttl, 3600)
         wikidb.cursor.assert_not_called()
 
     def test_get_backlog_uses_cache(self):
