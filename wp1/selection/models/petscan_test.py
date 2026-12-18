@@ -190,6 +190,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
             "https://petscan.wmcloud.org.attacker.com/",
             "https://petscan.wmcloud.org@169.254.169.254/",
             "//evil.com/steal",
+            "http://petscan.wmcloud.org/?psid=42&format=plain",
         ]
         for target in disallowed_targets:
             with self.subTest(target=target):

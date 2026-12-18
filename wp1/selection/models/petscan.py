@@ -63,8 +63,15 @@ class Builder(AbstractBuilder):
                         "Petscan server returned a redirect without a location"
                     )
                 redirect_url = urllib.parse.urljoin(current_url, location)
-                if not validators.url(redirect_url) or not self._is_allowed_petscan_url(
-                    urllib.parse.urlparse(redirect_url)
+                parsed_redirect = urllib.parse.urlparse(redirect_url)
+                is_downgrade = (
+                    urllib.parse.urlparse(current_url).scheme == "https"
+                    and parsed_redirect.scheme != "https"
+                )
+                if (
+                    not validators.url(redirect_url)
+                    or not self._is_allowed_petscan_url(parsed_redirect)
+                    or is_downgrade
                 ):
                     raise Wp1FatalSelectionError(
                         "Petscan server redirected to a disallowed URL"
