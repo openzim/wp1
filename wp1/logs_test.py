@@ -950,18 +950,18 @@ class LogsTest(BaseCombinedDbTest):
         )
 
     def test_section_for_date_move_and_assessment_with_same_title(self):
-        # A page moved out of another namespace onto a title whose article is
-        # reassessed the same day, like an accepted draft.
+        # An accepted draft moved onto a title whose article is reassessed the
+        # same day.
         with self.wp10db.cursor() as cursor:
             cursor.execute("""
           INSERT INTO moves
             (m_old_namespace, m_old_article, m_new_namespace, m_new_article,
              m_timestamp)
-          VALUES (10, "Same title", 0, "Same title", "2018-12-25T08:22:33Z")
+          VALUES (118, "Same title", 0, "Same title", "2018-12-25T08:22:33Z")
         """)
         self.wp10db.commit()
         test_logs = [
-            self._same_day_log(10, b"moved", b"", b""),
+            self._same_day_log(118, b"moved", b"", b""),
             self._same_day_log(0, b"quality", b"Redirect-Class", b"C-Class"),
         ]
 
@@ -974,7 +974,7 @@ class LogsTest(BaseCombinedDbTest):
         )
 
         self.assertIn(
-            "* '''[[:Template:Same title]]''' renamed to " "'''[[Same title]]'''.",
+            "* '''[[:Draft:Same title]]''' renamed to '''[[Same title]]'''.",
             actual,
         )
         self.assertIn(
