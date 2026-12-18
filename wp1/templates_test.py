@@ -126,6 +126,18 @@ class RemovedLogTest(unittest.TestCase):
         self.assertNotIn("importacne", rendered)
         self.assertNotIn("oldid= ", rendered)
 
+    def test_removed_skips_not_a_class_old_rating(self):
+        rendered = self.render(
+            {
+                "quality": self.log(b"quality", b"B-Class"),
+                "importance": self.log(b"importance", b"NotA-Class"),
+            }
+        )
+
+        self.assertIn("Quality rating was '''B-Class'''.", rendered)
+        self.assertNotIn("Importance rating was", rendered)
+        self.assertNotIn("NotA-Importance", rendered)
+
     def test_removed_without_old_rating(self):
         rendered = self.render({"importance": self.log(b"importance", None)})
 
