@@ -212,6 +212,16 @@ pnpm dev                  # or: pnpm build --mode staging && python3 -m http.ser
 pnpm exec cypress run     # in another terminal; `cypress open` for the GUI
 ```
 
+Reusable components (`Autocomplete`, `RatingSelect`, `StatusDot`, …) also have
+Cypress component tests in `wp1-frontend/cypress/component/`. These mount one
+component at a time and start their own Vite dev server, so stop anything else
+on port 5173 first:
+
+```bash
+cd wp1-frontend
+pnpm exec cypress run --component    # `cypress open --component` for the GUI
+```
+
 See [wp1-frontend/README.md](wp1-frontend/README.md) for more on the frontend,
 including running it outside Docker.
 

@@ -23,7 +23,7 @@ Use the [GitHub issue tracker](https://github.com/openzim/wp1/issues) to report 
 1. Fork the repository and create your branch from `main`.
 2. Make your changes, following the existing code style.
 3. Add tests for any new functionality.
-4. Ensure all tests pass (`pipenv run pytest` for backend, `pnpm exec cypress run` for frontend).
+4. Ensure all tests pass (`pipenv run pytest` for backend, `pnpm exec cypress run` and `pnpm exec cypress run --component` for frontend).
 5. Run pre-commit hooks (`pre-commit install` if you haven't already).
 6. Submit your pull request.
 
