@@ -627,13 +627,18 @@ def fold_redirect_metrics(wp10db: Connection):
     Redirects are followed one hop, as MediaWiki does. A redirect whose target
     is another redirect, itself included, points at no page in temp_pagesize,
     so its metrics are dropped rather than passed along the chain.
+
+    STRAIGHT_JOIN keeps temp_redirects driving, so the other two tables are
+    always read by primary key. Planned on the stale statistics of freshly
+    loaded tables, MariaDB drove from temp_pagesize instead and scanned every
+    redirect of the language once per page, which ran for days on enwiki.
     """
     # Per metric table: fold the redirects' values into their targets, then
     # delete the redirects' rows.
     folds = (
         (
             """INSERT INTO temp_pagelinks (tp_lang, tp_page_id, tp_article, tp_links)
-            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_links)
+            SELECT STRAIGHT_JOIN p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_links)
             FROM temp_redirects r
             JOIN temp_pagesize p
                 ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
@@ -648,7 +653,7 @@ def fold_redirect_metrics(wp10db: Connection):
         (
             """INSERT INTO temp_pagelanglinks
                 (tp_lang, tp_page_id, tp_article, tp_lang_links)
-            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_lang_links)
+            SELECT STRAIGHT_JOIN p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_lang_links)
             FROM temp_redirects r
             JOIN temp_pagesize p
                 ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
@@ -663,7 +668,7 @@ def fold_redirect_metrics(wp10db: Connection):
         ),
         (
             """INSERT INTO temp_pageviews (tp_lang, tp_page_id, tp_article, tp_views)
-            SELECT p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_views)
+            SELECT STRAIGHT_JOIN p.tp_lang, p.tp_page_id, p.tp_article, SUM(src.tp_views)
             FROM temp_redirects r
             JOIN temp_pagesize p
                 ON p.tp_lang = r.tr_lang AND p.tp_page_id = r.tr_target_id
