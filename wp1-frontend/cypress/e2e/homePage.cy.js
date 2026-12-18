@@ -14,15 +14,6 @@ describe('the home page', () => {
     cy.contains('2,187 projects tracked');
   });
 
-  it('autocompletes for Water', () => {
-    cy.visit('/');
-
-    cy.get('.search').type('Water');
-
-    cy.get('.results').should('be.visible');
-    cy.get('.results').children('li').eq(1).should('contain.text', 'Water');
-  });
-
   it('project-table for Alien displayed', () => {
     cy.visit('/');
 

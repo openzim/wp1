@@ -98,8 +98,9 @@ describe('the zim file creation page', () => {
             cy.get('#zimtitle').clear();
             cy.get('#desc').type('The description');
             cy.get('#request').click();
+            // Validation runs before onSubmit's first await, so once the
+            // error shows, no request can still be on its way.
             cy.contains('Please provide a title');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
@@ -137,7 +138,6 @@ describe('the zim file creation page', () => {
             cy.contains(
               'Long description must differ from description and not be shorter'
             ).should('be.visible');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
@@ -150,7 +150,6 @@ describe('the zim file creation page', () => {
             cy.contains(
               'Long description must differ from description and not be shorter'
             ).should('be.visible');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
