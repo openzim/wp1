@@ -72,16 +72,16 @@ platforms may not be fully supported.
 
 ## Repository tour
 
-| Path                                      | What it is                                                                                                                                                       |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`wp1/`](wp1/)                            | The Python backend: `wp1/logic` (business logic), `wp1/web` (Flask API), RQ jobs, and the update engine. Runs only inside the Docker images.                     |
-| [`wp1-frontend/`](wp1-frontend/README.md) | The Vue 3 + Vite + Tailwind frontend.                                                                                                                            |
-| [`docker/`](docker/README.md)             | One subdirectory per Docker image (production and dev), including the local [Zimfarm](docker/zimfarm/README.md) and the [dev database](docker/dev-db/README.md). |
-| [`db/`](db/README.md)                     | YoYo database migrations for the `enwp10` database.                                                                                                              |
-| [`scripts/util/`](scripts/util/README.md) | Development helpers: test runner, type checker, dev-data seeder, parallel worktree stacks.                                                                       |
-| [`scripts/wp1/`](scripts/wp1/README.md)   | Production deploy, rollback, and operational scripts.                                                                                                            |
-| [`docs/`](docs/)                          | The [mkdocs](https://www.mkdocs.org/) sources for [wp1.readthedocs.io](https://wp1.readthedocs.io/en/latest/).                                                   |
-| [`cron_config.py`](cron_config.py)        | The recurring production jobs (nightly update enqueues, table rebuilds, cache warming), scheduled by RQ's cron scheduler.                                        |
+| Path                                      | What it is                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`wp1/`](wp1/)                            | The Python backend: `wp1/logic` (business logic), `wp1/web` (Flask API), RQ jobs, and the update engine. Runs only inside the Docker images.                                               |
+| [`wp1-frontend/`](wp1-frontend/README.md) | The Vue 3 + Vite + Tailwind frontend.                                                                                                                                                      |
+| [`docker/`](docker/README.md)             | One subdirectory per Docker image (production and dev), including the local [Zimfarm](docker/zimfarm/README.md) and the [dev database](docker/dev-db/README.md).                           |
+| [`db/`](db/README.md)                     | YoYo database migrations for the `enwp10` database.                                                                                                                                        |
+| [`scripts/util/`](scripts/util/README.md) | Development helpers: test runner, type checker, dev-data seeder, parallel worktree stacks.                                                                                                 |
+| [`scripts/wp1/`](scripts/wp1/README.md)   | Production deploy, rollback, and operational scripts.                                                                                                                                      |
+| [`docs/`](docs/)                          | The [mkdocs](https://www.mkdocs.org/) sources for [wp1.readthedocs.io](https://wp1.readthedocs.io/en/latest/).                                                                             |
+| [`cron_config.py`](cron_config.py)        | The recurring production jobs (nightly update enqueues, table rebuilds, cache warming, the [monthly selection lists](docker/selection-tools/README.md)), scheduled by RQ's cron scheduler. |
 
 ## Development
 

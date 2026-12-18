@@ -1,5 +1,5 @@
 from pathlib import Path
 
-BASE_DIR = Path(__file__).parent.resolve()
-# where all project custom data are stored
-DATA_DIR = BASE_DIR / "data"
+# The custom selection inputs bundled with the package, read-only. Builds
+# write to the SELECTION_TOOLS_DATA_DIR setting instead.
+INPUTS_DIR = Path(__file__).parent.resolve() / "data"

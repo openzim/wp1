@@ -13,7 +13,7 @@ import requests
 from wp1.base_db_test import BaseCombinedDbTest
 from wp1.config import override_settings
 from wp1.constants import WP1_USER_AGENT
-from wp1.exceptions import Wp1ScoreProcessingError
+from wp1.exceptions import Wp1PageviewsNotPublishedError, Wp1ScoreProcessingError
 from wp1.selection_tools import scores
 from wp1.selection_tools.models import (
     Pageview,
@@ -202,6 +202,16 @@ class ScoresTest(BaseCombinedDbTest):
         file_path = pageviews_dir / "pageviews-202404-user.bz2"
         self.assertEqual(pageview_bz2, file_path.read_bytes())
         self.assertFalse(part_path.exists())
+
+    @patch("wp1.selection_tools.scores.requests.get")
+    def test_download_pageviews_not_published(self, mock_get_response):
+        pageviews_dir = self._pageviews_dir()
+        mock_get_response.return_value.__enter__.return_value.status_code = 404
+
+        with self.assertRaises(Wp1PageviewsNotPublishedError):
+            scores.download_pageviews()
+
+        self.assertEqual([], list(pageviews_dir.iterdir()))
 
     @patch("wp1.selection_tools.scores.requests.get")
     def test_download_pageviews_sends_user_agent(self, mock_get_response):

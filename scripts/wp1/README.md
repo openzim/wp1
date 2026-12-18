@@ -46,7 +46,10 @@ setup). The script:
     `docker-compose.yml` uses), and runs `docker compose up -d`. Only
     those three images are ever pulled -- never `docker compose pull`,
     which would also refresh infrastructure images like the pinned
-    redis (see [Redis persistence](#redis-persistence) below).
+    redis (see [Redis persistence](#redis-persistence) below). The
+    `selection-tools` service runs the workers image too, so this also
+    stops a selection list run in progress; the next day's job carries
+    it on (see [docker/selection-tools](../../docker/selection-tools/README.md)).
   - Applies database migrations:
     `yoyo -c /usr/src/app/db/production/yoyo.ini apply --batch` in the
     workers container.
