@@ -743,16 +743,19 @@ def update_project_record(wp10db, project, metadata):
     wikipage = metadata.get("homepage")
     if wikipage is None:
         logger.warning("Setting NULL wikipage for project: %s", project_display)
+        project.p_wikipage = None
     else:
         project.p_wikipage = wikipage.encode("utf-8")
     parent = metadata.get("parent")
     if parent is None:
         logger.warning("Setting NULL parent for project: %s", project_display)
+        project.p_parent = None
     else:
         project.p_parent = parent.encode("utf-8")
     shortname = metadata.get("shortname")
     if shortname is None:
         logger.warning("Setting NULL shortname for project: %s", project_display)
+        project.p_shortname = None
     else:
         project.p_shortname = shortname.encode("utf-8")
     project.p_count = num_ratings

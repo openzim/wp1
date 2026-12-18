@@ -1430,6 +1430,15 @@ class UpdateProjectRecordTest(BaseWpOneDbTest):
         self.assertIsNone(saved.p_shortname)
         self.assertIsNone(saved.p_parent)
 
+    def test_removed_metadata_cleared(self):
+        project = logic_project.get_project_by_name(self.wp10db, b"Test")
+        logic_project.update_project_record(self.wp10db, project, {"extra": {}})
+
+        saved = logic_project.get_project_by_name(self.wp10db, b"Test")
+        self.assertIsNone(saved.p_wikipage)
+        self.assertIsNone(saved.p_shortname)
+        self.assertIsNone(saved.p_parent)
+
     def test_count(self):
         self.assertEqual(8, self.project.p_count)
 
