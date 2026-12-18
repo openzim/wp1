@@ -261,7 +261,9 @@ def task_page_url(task_id):
 def get_webhook_url():
     settings = get_settings()
     token = settings.ZIMFARM_HOOK_TOKEN
-    if token is None:
+    if not token:
+        # The webhook endpoint rejects every request when no token is
+        # configured, so don't register a webhook that can never succeed.
         return None
 
     base_url = settings.CLIENT_BACKEND_URL
