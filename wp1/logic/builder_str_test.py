@@ -7,7 +7,7 @@ paths that read them. BINARY(n) timestamps and b_params stay bytes.
 
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import wp1.logic.builder as logic_builder
 from wp1.exceptions import UserNotAuthorizedError
@@ -190,7 +190,7 @@ class BuilderStrValuesTest(unittest.TestCase):
 
         logic_builder._refresh_builder_dbname(MagicMock(), wp10db, builder)
 
-        mock_dbname.assert_called_once_with(unittest.mock.ANY, "fr.wikipedia.org")
+        mock_dbname.assert_called_once_with(ANY, "fr.wikipedia.org")
         wp10db.cursor.assert_not_called()
 
     @patch("wp1.logic.builder.logic_sites.dbname_for_project", return_value="frwiki")
