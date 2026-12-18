@@ -1,4 +1,5 @@
 import io
+import logging
 
 from botocore.exceptions import ClientError
 
@@ -9,6 +10,8 @@ from wp1.exceptions import (
     Wp1RetryableMetaSelectionError,
 )
 from wp1.selection.abstract_builder import AbstractBuilder
+
+logger = logging.getLogger(__name__)
 
 
 class MetaBuilder(AbstractBuilder):
@@ -25,18 +28,17 @@ class MetaBuilder(AbstractBuilder):
 
         if selection is None:
             raise Wp1RetryableMetaSelectionError(
-                f"Referenced builder {label} has no usable selection "
-                f"(no selection found)",
+                f"{label} hasn't been built yet",
                 code="REFERENCED_SELECTION_MISSING",
-                reason="has no usable TSV selection yet",
-                action="Open this list and create or retry its selection, then retry this Combinator.",
+                reason="hasn't been built yet",
+                action="Open this selection and retry it, then retry this combinator.",
             )
 
         status = logic_util.as_text(selection.s_status)
         if status == "FAILED":
             failure_info = logic_builder.REFERENCE_FAILURE_INFO["FAILED"]
             raise Wp1FatalMetaSelectionError(
-                f"Referenced builder {label} {failure_info['reason']}",
+                f"{label} {failure_info['reason']}",
                 **failure_info,
             )
 
@@ -45,13 +47,13 @@ class MetaBuilder(AbstractBuilder):
                 status,
                 {
                     "code": "REFERENCED_SELECTION_NOT_READY",
-                    "reason": "latest selection is not ready yet",
-                    "action": "Wait for this list to finish processing, then retry this Combinator.",
+                    "reason": "is still being built",
+                    "action": "Wait for this selection to finish building, then retry this combinator.",
                 },
             )
 
             raise Wp1RetryableMetaSelectionError(
-                f"Referenced builder {label} {failure_info['reason']}",
+                f"{label} {failure_info['reason']}",
                 **failure_info,
             )
 
@@ -59,10 +61,10 @@ class MetaBuilder(AbstractBuilder):
         # data, since AbstractBuilder only uploads filled selection.data.
         if selection.s_object_key is None:
             raise Wp1RetryableMetaSelectionError(
-                f"Referenced builder {label} latest selection has no stored data",
+                f"{label} has no saved articles",
                 code="REFERENCED_SELECTION_NO_DATA",
-                reason="latest selection has no stored data",
-                action="Retry this list, then retry this Combinator.",
+                reason="has no saved articles",
+                action="Open this selection and retry it, then retry this combinator.",
             )
 
         object_key = selection.s_object_key
@@ -74,11 +76,17 @@ class MetaBuilder(AbstractBuilder):
             s3.download_fileobj(object_key, buffer)
         except ClientError as e:
             code = e.response.get("Error", {}).get("Code", "Unknown")
+            logger.warning(
+                "Could not download selection %s for builder %s: %s",
+                object_key,
+                builder_id,
+                code,
+            )
             raise Wp1RetryableMetaSelectionError(
-                f"Failed to download selection for referenced builder {label}: {code}",
+                f"{label} could not be loaded",
                 code="REFERENCED_SELECTION_DOWNLOAD_FAILED",
-                reason="could not download the latest selection",
-                action="Retry this Combinator. If it fails again, update the referenced list to recreate its download.",
+                reason="could not be loaded",
+                action="Retry this combinator. If it fails again, edit and save this selection to rebuild it.",
                 object_key=object_key,
                 storage_error_code=code,
             ) from e

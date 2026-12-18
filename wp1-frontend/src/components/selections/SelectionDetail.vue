@@ -179,7 +179,7 @@
           "
         >
           <p class="m-0">
-            This Combinator could not be built because referenced selections
+            This combinator could not be built because some of its selections
             need attention:
           </p>
           <ul class="m-0 mt-1 list-disc pl-5">
@@ -195,10 +195,12 @@
               <span v-else>{{
                 refErr.builder_name || 'Referenced selection'
               }}</span>
-              <span
-                >:
-                {{ refErr.reason || refErr.message || 'needs attention' }}</span
-              >
+              <!-- An explicit space: the template compiler trims the
+                   whitespace around elements. -->
+              {{ ' ' }}
+              <span>{{
+                refErr.reason || refErr.message || 'needs attention'
+              }}</span>
               <div v-if="refErr.action" class="text-ink-3">
                 {{ refErr.action }}
               </div>
