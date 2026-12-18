@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pymysql.cursors
 import pymysql.err
 import socks
 
@@ -60,3 +61,32 @@ class DbTest(unittest.TestCase):
         connect("WP10DB")
         mock_socket.assert_not_called()
         mock_connect.assert_called_once()
+
+    @patch("wp1.db.pymysql.connect")
+    def test_bytes_by_default(self, mock_connect):
+        from wp1.db import connect
+
+        connect("WP10DB")
+        kwargs = mock_connect.call_args.kwargs
+        self.assertIsNone(kwargs["charset"])
+        self.assertFalse(kwargs["use_unicode"])
+        self.assertIs(pymysql.cursors.SSDictCursor, kwargs["cursorclass"])
+
+    @patch("wp1.db.pymysql.connect")
+    def test_decode_text(self, mock_connect):
+        from wp1.db import DecodingSSDictCursor, connect
+
+        connect("WP10DB", decode_text=True)
+        kwargs = mock_connect.call_args.kwargs
+        self.assertEqual("utf8mb4", kwargs["charset"])
+        self.assertTrue(kwargs["use_unicode"])
+        self.assertIs(DecodingSSDictCursor, kwargs["cursorclass"])
+        self.assertNotIn("decode_text", kwargs)
+
+    @patch("wp1.db.pymysql.connect")
+    def test_decode_text_overrides_win(self, mock_connect):
+        from wp1.db import connect
+
+        connect("WP10DB", decode_text=True, cursorclass=pymysql.cursors.DictCursor)
+        kwargs = mock_connect.call_args.kwargs
+        self.assertIs(pymysql.cursors.DictCursor, kwargs["cursorclass"])
