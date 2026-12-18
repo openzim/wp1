@@ -1587,6 +1587,21 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("400 BAD REQUEST", rv.status)
 
+    def test_update_zimfarm_status_non_object_payload(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for kwargs in (
+                {"json": ["task-id-1234"]},
+                {"json": "task-id-1234"},
+                {"data": "not json", "content_type": "application/json"},
+                {"data": "id=task-id-1234", "content_type": "text/plain"},
+            ):
+                with self.subTest(kwargs=kwargs):
+                    rv = client.post(
+                        "/v1/builders/zim/status?token=hook-token-abc", **kwargs
+                    )
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+
     def test_update_zimfarm_status_not_found_task_id(self):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
