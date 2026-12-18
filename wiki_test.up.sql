@@ -48,6 +48,12 @@ CREATE TABLE `linktarget` (
   `lt_title` varchar(255) NOT NULL
 );
 
+CREATE TABLE `pagetriage_page` (
+  `ptrp_page_id` int(10) unsigned NOT NULL PRIMARY KEY,
+  `ptrp_reviewed` tinyint(1) unsigned NOT NULL DEFAULT 0,
+  `ptrp_created` binary(14) NOT NULL
+);
+
 CREATE TABLE `pagelinks` (
   `pl_from` int(8) unsigned NOT NULL DEFAULT 0,
   `pl_from_namespace` int(11) NOT NULL DEFAULT 0,
