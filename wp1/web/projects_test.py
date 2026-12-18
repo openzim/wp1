@@ -374,6 +374,23 @@ class ProjectTest(BaseWebTestcase):
                         [a["article"] for a in json.loads(rv.data)["articles"]],
                     )
 
+                    # The routes with two-segment suffixes must not be
+                    # swallowed by a shorter route's greedy project name.
+                    rv = client.get("/v1/projects/%s/articles/random" % name)
+                    self.assertEqual("200 OK", rv.status)
+                    self.assertIn("title=Back%20in%20Black", json.loads(rv.data))
+
+                    rv = client.get("/v1/projects/%s/category_links/sorted" % name)
+                    self.assertEqual("200 OK", rv.status)
+
+                    rv = client.get("/v1/projects/%s/update/time" % name)
+                    self.assertEqual("200 OK", rv.status)
+                    self.assertIn("next_update_time", json.loads(rv.data))
+
+                    rv = client.get("/v1/projects/%s/update/progress" % name)
+                    self.assertEqual("200 OK", rv.status)
+                    self.assertIn("queue", json.loads(rv.data))
+
     def test_articles_400_invalid_page(self):
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get("/v1/projects/Project 0/articles?page=foo")
