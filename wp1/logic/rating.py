@@ -210,6 +210,16 @@ def _project_rating_query(
     return query
 
 
+def _like_pattern(pattern):
+    """Turns a title search, as typed by a user, into a literal LIKE fragment.
+
+    Article titles are stored with underscores instead of spaces, and % and _
+    in what the user typed are title characters, not wildcards.
+    """
+    pattern = pattern.replace(" ", "_")
+    return pattern.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _project_rating_params(
     project_name,
     quality=None,
@@ -228,7 +238,7 @@ def _project_rating_params(
     }
 
     if pattern is not None:
-        params["article_pattern_compiled"] = "%" + pattern + "%"
+        params["article_pattern_compiled"] = "%" + _like_pattern(pattern) + "%"
     if project_b_name is not None:
         params["r_project_b"] = project_b_name
     if quality_b is not None:

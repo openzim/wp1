@@ -17,6 +17,9 @@ Production images (built by CI on every release and published to ghcr.io):
   tasks of gathering the WP1 evaluation data and providing statistics and
   reports to the Wikipedia community, plus the cron scheduler
   (`cron_config.py`) that enqueues the recurring jobs.
+- [`selection-tools/`](selection-tools/README.md) — not an image: the service
+  that runs the workers image to build the monthly selection lists of every
+  Wikipedia.
 
 Development-only images and services:
 

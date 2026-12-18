@@ -1284,13 +1284,9 @@ def zim_file_status_for(
     if not zim_file:
         return data
 
-    base_url = zimfarm.get_zimfarm_url()
     data["status"] = zim_file.z_status.decode("utf-8")
     if zim_file.z_task_id:
-        data["error_url"] = "%s/tasks/%s" % (
-            base_url,
-            zim_file.z_task_id.decode("utf-8"),
-        )
+        data["error_url"] = zimfarm.task_page_url(zim_file.z_task_id.decode("utf-8"))
     if zim_file.z_updated_at:
         data["is_deleted"] = logic_selection.is_zim_file_deleted(
             logic_util.wp10_timestamp_to_unix(zim_file.z_updated_at)

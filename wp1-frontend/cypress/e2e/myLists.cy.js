@@ -347,6 +347,45 @@ describe('the selections page', () => {
     });
   });
 
+  describe('when the session ends in another window', () => {
+    beforeEach(() => {
+      cy.intercept('v1/selection/lists', {
+        fixture: 'list_data.json',
+      }).as('list');
+      cy.intercept('v1/oauth/identify', { fixture: 'identity.json' }).as(
+        'login'
+      );
+      stubDetailFor(1, 'simple_builder.json');
+      cy.visit('/#/selections/user');
+      cy.wait('@login');
+      cy.contains('.wp1r-railrow', 'simple list');
+      cy.contains('header', 'WP1_user');
+
+      cy.intercept('v1/oauth/identify', {
+        statusCode: 401,
+        body: 'Unauthorized',
+      }).as('loggedOut');
+    });
+
+    it('shows the signed-out state after navigating', () => {
+      cy.window().then((win) => {
+        win.location.hash = '#/selections/new';
+      });
+      cy.wait('@loggedOut');
+      cy.contains('header', 'WP1_user').should('not.exist');
+      cy.contains('header a', 'Login');
+    });
+
+    it('shows the signed-out state when the tab becomes visible', () => {
+      cy.document().then((doc) => {
+        doc.dispatchEvent(new Event('visibilitychange'));
+      });
+      cy.wait('@loggedOut');
+      cy.contains('header', 'WP1_user').should('not.exist');
+      cy.contains('a', 'Sign in with Wikipedia');
+    });
+  });
+
   describe('when the user is not logged in', () => {
     it('shows the signed-out explanation with sign in', () => {
       cy.visit('/#/selections/user');
