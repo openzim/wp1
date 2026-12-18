@@ -370,3 +370,43 @@ class LogicZimSchedulesTest(BaseWpOneDbTest):
         self.assertEqual(
             b"new@example.com", get_zim_schedule(self.wp10db, schedule.s_id).s_email
         )
+
+    # The database will return text columns as str once #1200 lands; these
+    # check that the code handles str values from rows and models.
+
+    def test_notification_unsubscribe_token_same_for_str_values(self):
+        schedule = self.new_schedule()
+        schedule.s_email = b"test@example.com"
+        str_schedule = self.new_schedule()
+        str_schedule.s_id = schedule.s_id.decode("utf-8")
+        str_schedule.s_email = "test@example.com"
+
+        self.assertEqual(
+            generate_notification_unsubscribe_token(schedule),
+            generate_notification_unsubscribe_token(str_schedule),
+        )
+
+    @patch("wp1.logic.zim_schedules.queues.cancel_scheduled_job")
+    @patch("wp1.logic.zim_schedules.get_zim_schedule")
+    def test_delete_zim_schedule_str_job_id(self, mock_get, mock_cancel):
+        schedule = self.new_schedule()
+        schedule.s_rq_job_id = "job-id"
+        mock_get.return_value = schedule
+
+        delete_zim_schedule(MagicMock(), self.wp10db, schedule.s_id)
+
+        mock_cancel.assert_called_once_with(ANY, "job-id")
+
+    def test_get_username_by_zim_schedule_id_str_row(self):
+        wp10db = MagicMock()
+        cursor = wp10db.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"u_username": "Zoë"}
+
+        self.assertEqual("Zoë", get_username_by_zim_schedule_id(wp10db, b"schedule-id"))
+
+    def test_get_username_by_zim_schedule_id_empty_str_row(self):
+        wp10db = MagicMock()
+        cursor = wp10db.cursor.return_value.__enter__.return_value
+        cursor.fetchone.return_value = {"u_username": ""}
+
+        self.assertIsNone(get_username_by_zim_schedule_id(wp10db, b"schedule-id"))
