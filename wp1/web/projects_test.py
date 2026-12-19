@@ -379,15 +379,34 @@ class ProjectTest(BaseWebTestcase):
             self.assertEqual("200 OK", rv.status)
 
     def test_articles_project_b_assessed_quality_right(self):
+        # A shared article that is assessed in project A but not in project B,
+        # so that the Assessed filter has something to exclude.
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES (%s, 0, 'Unassessed_in_B', 0, %s, "
+                " '20191225T00:00:00', 'High-Class', '20191226T00:00:00')",
+                [("Project 0", "A-Class"), ("Project 1", "Unassessed-Class")],
+            )
+        self.wp10db.commit()
+
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get(
                 "/v1/projects/Project 0/articles"
-                "?qualityB=Assessed-Class&projectB=Project 1"
+                "?qualityB=Assessed-Class&projectB=Project 1&numRows=500"
             )
             self.assertEqual("200 OK", rv.status)
             data = json.loads(rv.data)
             self.assertEqual(150, data["pagination"]["total"])
-            self.assertEqual(100, len(data["articles"]))
+            self.assertEqual(150, len(data["articles"]))
+            self.assertNotIn(
+                "Unassessed in B", [a["article"] for a, _ in data["articles"]]
+            )
+            self.assertNotIn(
+                "Unassessed-Class", [b["quality"] for _, b in data["articles"]]
+            )
 
     def test_articles_project_b_importance_left(self):
         with self.override_db(self.app), self.app.test_client() as client:
