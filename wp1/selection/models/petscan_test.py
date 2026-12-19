@@ -1,11 +1,15 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import requests
 
 from wp1.base_db_test import BaseWpOneDbTest, get_first_selection
-from wp1.exceptions import Wp1FatalSelectionError
+from wp1.exceptions import Wp1FatalSelectionError, Wp1RetryableSelectionError
 from wp1.models.wp10.builder import Builder
-from wp1.selection.models.petscan import Builder as PetscanBuilder
+from wp1.selection.models.petscan import (
+    MAX_REDIRECTS,
+    REQUEST_TIMEOUT,
+    Builder as PetscanBuilder,
+)
 
 
 class PetscanBuilderTest(BaseWpOneDbTest):
@@ -41,13 +45,13 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         mock_requests_get.return_value.text = self.mock_response
 
         actual = self.builder.build(
-            "text/tab-separated-values", url="https://petscan.wmcloud.org.fake/?psid=42"
+            "text/tab-separated-values", url="https://petscan.wmcloud.org/?psid=42"
         )
         self.assertEqual(b"Foo\nBar", actual)
 
     def test_build_wrong_content_type(self):
         with self.assertRaises(Wp1FatalSelectionError):
-            self.builder.build(None, url="https://petscan.wmcloud.org.fake/?psid=42")
+            self.builder.build(None, url="https://petscan.wmcloud.org/?psid=42")
 
     def test_build_missing_url(self):
         with self.assertRaises(Wp1FatalSelectionError):
@@ -57,19 +61,35 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         with self.assertRaises(Wp1FatalSelectionError):
             self.builder.build(
                 "text/tab-separated-values",
-                url=["https://petscan.wmcloud.org.fake/?psid=42"],
+                url=["https://petscan.wmcloud.org/?psid=42"],
             )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_disallowed_url(self, mock_requests_get):
+        disallowed_urls = [
+            "https://petscan.wmcloud.org.attacker.com/?psid=42",
+            "https://petscan.wmcloud.org@169.254.169.254/?psid=42",
+            "ftp://petscan.wmcloud.org/?psid=42",
+            "not a url",
+        ]
+        for url in disallowed_urls:
+            with self.subTest(url=url):
+                with self.assertRaises(Wp1FatalSelectionError):
+                    self.builder.build("text/tab-separated-values", url=url)
+        mock_requests_get.assert_not_called()
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_no_format(self, mock_requests_get):
         mock_requests_get.return_value.text = self.mock_response
 
         self.builder.build(
-            "text/tab-separated-values", url="https://petscan.wmcloud.org.fake/?psid=42"
+            "text/tab-separated-values", url="https://petscan.wmcloud.org/?psid=42"
         )
         mock_requests_get.assert_called_with(
-            "https://petscan.wmcloud.org.fake/?psid=42&format=plain",
+            "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
         )
 
     @patch("wp1.selection.models.petscan.requests.get")
@@ -78,11 +98,13 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
         self.builder.build(
             "text/tab-separated-values",
-            url="https://petscan.wmcloud.org.fake/?psid=42&format=wiki",
+            url="https://petscan.wmcloud.org/?psid=42&format=wiki",
         )
         mock_requests_get.assert_called_with(
-            "https://petscan.wmcloud.org.fake/?psid=42&format=plain",
+            "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
         )
 
     @patch("wp1.selection.models.petscan.requests.get")
@@ -95,18 +117,136 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         with self.assertRaises(Wp1FatalSelectionError):
             self.builder.build(
                 "text/tab-separated-values",
-                url="https://petscan.wmcloud.org.fake/?psid=42",
+                url="https://petscan.wmcloud.org/?psid=42",
             )
 
-    def test_validate(self):
-        actual = self.builder.validate(
-            url="https://petscan.wmcloud.org.fake/?psid=42&format=wiki"
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_timeout(self, mock_requests_get):
+        mock_requests_get.side_effect = requests.exceptions.Timeout
+
+        with self.assertRaises(Wp1RetryableSelectionError):
+            self.builder.build(
+                "text/tab-separated-values",
+                url="https://petscan.wmcloud.org/?psid=42",
+            )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_request_exception(self, mock_requests_get):
+        mock_requests_get.side_effect = requests.exceptions.RequestException
+
+        with self.assertRaises(Wp1RetryableSelectionError):
+            self.builder.build(
+                "text/tab-separated-values",
+                url="https://petscan.wmcloud.org/?psid=42",
+            )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_follows_allowed_redirect(self, mock_requests_get):
+        redirect_resp = MagicMock()
+        redirect_resp.status_code = 301
+        redirect_resp.headers = {
+            "Location": "https://petscan.wmcloud.org/?psid=42&format=plain"
+        }
+        final_resp = MagicMock()
+        final_resp.status_code = 200
+        final_resp.text = self.mock_response
+        mock_requests_get.side_effect = [redirect_resp, final_resp]
+
+        actual = self.builder.build(
+            "text/tab-separated-values", url="http://petscan.wmcloud.org/?psid=42"
         )
-        self.assertEqual(("", "", []), actual)
+        self.assertEqual(b"Foo\nBar", actual)
+        self.assertEqual(
+            mock_requests_get.call_args_list,
+            [
+                call(
+                    "http://petscan.wmcloud.org/?psid=42&format=plain",
+                    headers={
+                        "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
+                    },
+                    timeout=REQUEST_TIMEOUT,
+                    allow_redirects=False,
+                ),
+                call(
+                    "https://petscan.wmcloud.org/?psid=42&format=plain",
+                    headers={
+                        "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
+                    },
+                    timeout=REQUEST_TIMEOUT,
+                    allow_redirects=False,
+                ),
+            ],
+        )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_rejects_disallowed_redirect(self, mock_requests_get):
+        disallowed_targets = [
+            "http://169.254.169.254/latest/meta-data/",
+            "https://petscan.wmcloud.org.attacker.com/",
+            "https://petscan.wmcloud.org@169.254.169.254/",
+            "//evil.com/steal",
+        ]
+        for target in disallowed_targets:
+            with self.subTest(target=target):
+                mock_requests_get.reset_mock()
+                redirect_resp = MagicMock()
+                redirect_resp.status_code = 302
+                redirect_resp.headers = {"Location": target}
+                mock_requests_get.return_value = redirect_resp
+
+                with self.assertRaises(Wp1FatalSelectionError):
+                    self.builder.build(
+                        "text/tab-separated-values",
+                        url="https://petscan.wmcloud.org/?psid=42",
+                    )
+                mock_requests_get.assert_called_once()
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_redirect_without_location(self, mock_requests_get):
+        redirect_resp = MagicMock()
+        redirect_resp.status_code = 302
+        redirect_resp.headers = {}
+        mock_requests_get.return_value = redirect_resp
+
+        with self.assertRaises(Wp1FatalSelectionError):
+            self.builder.build(
+                "text/tab-separated-values",
+                url="https://petscan.wmcloud.org/?psid=42",
+            )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_build_too_many_redirects(self, mock_requests_get):
+        redirect_resp = MagicMock()
+        redirect_resp.status_code = 302
+        redirect_resp.headers = {
+            "Location": "https://petscan.wmcloud.org/?psid=42&format=plain"
+        }
+        mock_requests_get.return_value = redirect_resp
+
+        with self.assertRaises(Wp1FatalSelectionError):
+            self.builder.build(
+                "text/tab-separated-values",
+                url="https://petscan.wmcloud.org/?psid=42",
+            )
+        self.assertEqual(mock_requests_get.call_count, MAX_REDIRECTS + 1)
+
+    def test_validate(self):
+        for url in (
+            "https://petscan.wmcloud.org/?psid=42&format=wiki",
+            "http://petscan.wmcloud.org/?psid=42",
+            "HTTPS://PETSCAN.WMCLOUD.ORG/?psid=42",
+        ):
+            with self.subTest(url=url):
+                actual = self.builder.validate(url=url)
+                self.assertEqual(("", "", []), actual)
 
     def test_validate_missing_url(self):
         actual = self.builder.validate()
         self.assertEqual(("", "", ["Missing URL parameter"]), actual)
+
+    def test_validate_url_not_str(self):
+        actual = self.builder.validate(url=123)
+        self.assertEqual(("", "", ["URL parameter must be a string"]), actual)
 
     def test_validate_not_a_url(self):
         actual = self.builder.validate(url="http:// foo bar [baz]")
@@ -116,22 +256,38 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         )
 
     def test_validate_not_a_petscan_url(self):
-        actual = self.builder.validate(url="http://en.wikipedia.org/")
-        self.assertEqual(
-            (
-                "",
-                "http://en.wikipedia.org/",
-                ["Only URLs that lead to petscan.wmcloud.org are allowed."],
-            ),
-            actual,
-        )
+        invalid_urls = [
+            "http://en.wikipedia.org/",
+            "https://petscan.wmcloud.org.attacker.com/?psid=42",
+            "https://attacker.petscan.wmcloud.org/?psid=42",
+            "https://petscan.wmcloud.org@169.254.169.254/?psid=42",
+            "https://user:pass@petscan.wmcloud.org/?psid=42",
+            "https://@petscan.wmcloud.org/?psid=42",
+            "ftp://petscan.wmcloud.org/?psid=42",
+            "https://petscan.wmcloud.org:8443/?psid=42",
+        ]
+        for url in invalid_urls:
+            with self.subTest(url=url):
+                actual = self.builder.validate(url=url)
+                self.assertEqual(
+                    (
+                        "",
+                        url,
+                        ["Only URLs that lead to petscan.wmcloud.org are allowed."],
+                    ),
+                    actual,
+                )
 
     def test_validate_url_with_whitespace(self):
         """Test that URLs with leading/trailing whitespace are trimmed and validated."""
-        actual = self.builder.validate(
-            url="  https://petscan.wmcloud.org.fake/?psid=42  "
-        )
+        actual = self.builder.validate(url="  https://petscan.wmcloud.org/?psid=42  ")
         self.assertEqual(("", "", []), actual)
+
+    def test_is_allowed_petscan_url_invalid_port(self):
+        import urllib.parse
+
+        parsed = urllib.parse.urlparse("https://petscan.wmcloud.org:99999/")
+        self.assertFalse(self.builder._is_allowed_petscan_url(parsed))
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_url_with_whitespace(self, mock_requests_get):
@@ -140,6 +296,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
 
         actual = self.builder.build(
             "text/tab-separated-values",
-            url="  https://petscan.wmcloud.org.fake/?psid=42  ",
+            url="  https://petscan.wmcloud.org/?psid=42  ",
         )
         self.assertEqual(b"Foo\nBar", actual)
