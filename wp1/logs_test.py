@@ -974,18 +974,42 @@ class LogsTest(BaseCombinedDbTest):
         patched_wiki,
         patched_redis,
     ):
+        all_logs = self._logs()
         test_logs = [
-            l for l in self._logs() if l.l_revision_timestamp.startswith(b"2018-12-25")
+            l for l in all_logs if l.l_revision_timestamp.startswith(b"2018-12-25")
         ]
         self.assertGreater(len(test_logs), 2)
-        patched_calculate.return_value = {datetime(2018, 12, 25).date(): test_logs}
+        # A day under the limit, which must still be rendered normally.
+        ok_logs = [
+            l
+            for l in all_logs
+            if l.l_revision_timestamp.startswith(b"2018-12-26")
+            and l.l_action == b"quality"
+            and l.l_namespace == 0
+        ][:2]
+        patched_calculate.return_value = {
+            datetime(2018, 12, 25).date(): test_logs,
+            datetime(2018, 12, 26).date(): ok_logs,
+        }
         patched_api.get_page.return_value.text.return_value = ""
+        # Rendering the normal day queries the databases, so hand the code the
+        # test connections, and keep it from closing them.
+        patched_wp10.return_value = self.wp10db
+        patched_wiki.return_value = self.wikidb
 
-        logs.update_log_page_for_project(b"Catholicism")
+        with patch.object(self.wp10db, "close"), patch.object(self.wikidb, "close"):
+            logs.update_log_page_for_project(b"Catholicism")
 
         text = patched_api.save_page.call_args[0][1]
-        self.assertIn("=== December 25, 2018 ===", text)
-        self.assertIn("The log for this date is too large to upload.", text)
+        ok_section, big_section = text.split("=== December 25, 2018 ===")
+        self.assertIn("=== December 26, 2018 ===", ok_section)
+        self.assertNotIn("too large to upload", ok_section)
+        self.assertIn("[[%s]]" % ok_logs[0].l_article.decode("utf-8"), ok_section)
+        self.assertIn(
+            "The log for this date is too large to upload. It contains %s entries."
+            % len(test_logs),
+            big_section,
+        )
 
     @patch("wp1.logs.redis_connect")
     @patch("wp1.logs.wiki_connect")
