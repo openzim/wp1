@@ -491,6 +491,16 @@ class ProjectTest(BaseWebTestcase):
             self.assertIn("A-Class", data)
             self.assertIn("Low-Class", data)
 
+    def test_random_assessed_quality(self):
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/projects/Project 0/articles/random?quality=Assessed-Class"
+            )
+            self.assertEqual("200 OK", rv.status)
+
+            data = json.loads(rv.data)
+            self.assertIsInstance(data, str)
+
     def test_random_no_results(self):
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get(
