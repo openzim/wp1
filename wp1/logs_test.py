@@ -936,6 +936,57 @@ class LogsTest(BaseCombinedDbTest):
             ],
         )
 
+    @patch("wp1.logs.MAX_LOGS_PER_DAY", 2)
+    def test_section_for_date_too_many_logs(self):
+        test_logs = [
+            l for l in self._logs() if l.l_revision_timestamp.startswith(b"2018-12-25")
+        ]
+        self.assertGreater(len(test_logs), 2)
+
+        actual = logs.section_for_date(
+            self.wikidb,
+            self.wp10db,
+            b"Catholicism",
+            datetime(2018, 12, 25).date(),
+            test_logs,
+        )
+
+        self.assertEqual(
+            "<noinclude>\n=== December 25, 2018 ===\n</noinclude>\n"
+            "The log for this date is too large to upload. It contains %s entries.\n"
+            % len(test_logs),
+            actual,
+        )
+
+    @patch("wp1.logs.MAX_LOGS_PER_DAY", 2)
+    @patch("wp1.logs.redis_connect")
+    @patch("wp1.logs.wiki_connect")
+    @patch("wp1.logs.wp10_connect")
+    @patch("wp1.logs.api")
+    @patch("wp1.logs.calculate_logs_to_update")
+    @patch("wp1.logs.get_current_datetime", return_value=datetime(2018, 12, 28, 12))
+    def test_upload_log_page_for_project_too_many_logs_for_a_date(
+        self,
+        patched_datetime,
+        patched_calculate,
+        patched_api,
+        patched_wp10,
+        patched_wiki,
+        patched_redis,
+    ):
+        test_logs = [
+            l for l in self._logs() if l.l_revision_timestamp.startswith(b"2018-12-25")
+        ]
+        self.assertGreater(len(test_logs), 2)
+        patched_calculate.return_value = {datetime(2018, 12, 25).date(): test_logs}
+        patched_api.get_page.return_value.text.return_value = ""
+
+        logs.update_log_page_for_project(b"Catholicism")
+
+        text = patched_api.save_page.call_args[0][1]
+        self.assertIn("=== December 25, 2018 ===", text)
+        self.assertIn("The log for this date is too large to upload.", text)
+
     @patch("wp1.logs.redis_connect")
     @patch("wp1.logs.wiki_connect")
     @patch("wp1.logs.wp10_connect")

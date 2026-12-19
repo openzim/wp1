@@ -187,10 +187,13 @@ def get_section_data(wikidb, wp10db, project_name, dt, logs):
 
 def section_for_date(wikidb, wp10db, project_name, dt, logs):
     if len(logs) > MAX_LOGS_PER_DAY:
-        return [
-            "The log for today is too large to upload. It contains %s entries."
-            % len(logs)
-        ]
+        # Keep the date heading, so the section still says which day it is
+        # for, like the ones rendered from log_section.jinja2.
+        return (
+            "<noinclude>\n=== %s ===\n</noinclude>\n"
+            "The log for this date is too large to upload. "
+            "It contains %s entries.\n" % (dt.strftime(LOG_DATE_FORMAT), len(logs))
+        )
 
     template_data = get_section_data(wikidb, wp10db, project_name, dt, logs)
     template = jinja_env.get_template("log_section.jinja2")
