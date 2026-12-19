@@ -378,6 +378,17 @@ class ProjectTest(BaseWebTestcase):
             )
             self.assertEqual("200 OK", rv.status)
 
+    def test_articles_project_b_assessed_quality_right(self):
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/projects/Project 0/articles"
+                "?qualityB=Assessed-Class&projectB=Project 1"
+            )
+            self.assertEqual("200 OK", rv.status)
+            data = json.loads(rv.data)
+            self.assertEqual(150, data["pagination"]["total"])
+            self.assertEqual(100, len(data["articles"]))
+
     def test_articles_project_b_importance_left(self):
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get(

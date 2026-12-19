@@ -147,12 +147,16 @@ def _project_b_args(wp10db):
     project_b_name_bytes = project_b_name.encode("utf-8")
     if logic_project.get_project_by_name(wp10db, project_b_name_bytes) is None:
         flask.abort(404, "Project with name %s not found" % project_b_name)
-    return (
-        project_b_name,
-        project_b_name_bytes,
-        flask.request.args.get("qualityB"),
-        flask.request.args.get("importanceB"),
-    )
+
+    # Encoded like quality and importance, so that the special
+    # b"Assessed-Class" filter is recognized for projectB too.
+    quality_b = flask.request.args.get("qualityB")
+    importance_b = flask.request.args.get("importanceB")
+    if quality_b:
+        quality_b = quality_b.encode("utf-8")
+    if importance_b:
+        importance_b = importance_b.encode("utf-8")
+    return project_b_name, project_b_name_bytes, quality_b, importance_b
 
 
 @projects.route("/<project_name>/articles")
