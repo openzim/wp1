@@ -1064,7 +1064,12 @@ def derived_selection_error(
 
 
 def request_zim_file_task_for_builder(
-    redis: Redis, wp10db: Connection, builder: Builder, zim_schedule_id: bytes
+    redis: Redis,
+    wp10db: Connection,
+    builder: Builder,
+    zim_schedule_id: bytes,
+    *,
+    is_scheduled: bool = False,
 ) -> ZimTask | None:
     """
     Requests a ZIM file from the Zimfarm for the given builder.
@@ -1079,16 +1084,19 @@ def request_zim_file_task_for_builder(
             "No selection found for builder id=%s" % builder.b_id.decode("utf-8")
         )
 
+    is_scheduled_int = int(is_scheduled)
     with wp10db.cursor() as cursor:
         # First, try to update the zim_task for the current selection
         cursor.execute(
             """UPDATE zim_tasks SET
-      z_status = 'REQUESTED', z_task_id = %s, z_zim_schedule_id = %s, z_requested_at = %s
+      z_status = 'REQUESTED', z_task_id = %s, z_zim_schedule_id = %s,
+      z_is_scheduled = %s, z_requested_at = %s
       WHERE z_selection_id = %s
       """,
             (
                 task_id,
                 zim_schedule_id,
+                is_scheduled_int,
                 utcnow().strftime(TS_FORMAT_WP10),
                 selection.s_id,
             ),
@@ -1100,12 +1108,14 @@ def request_zim_file_task_for_builder(
         if rows_updated == 0 and zim_schedule_id:
             cursor.execute(
                 """UPDATE zim_tasks SET
-          z_status = 'REQUESTED', z_task_id = %s, z_selection_id = %s, z_requested_at = %s
+          z_status = 'REQUESTED', z_task_id = %s, z_selection_id = %s,
+          z_is_scheduled = %s, z_requested_at = %s
           WHERE z_zim_schedule_id = %s
           """,
                 (
                     task_id,
                     selection.s_id,
+                    is_scheduled_int,
                     utcnow().strftime(TS_FORMAT_WP10),
                     zim_schedule_id,
                 ),
@@ -1115,12 +1125,14 @@ def request_zim_file_task_for_builder(
         # If still no rows were updated then we need to insert a new zim_task
         if rows_updated == 0:
             cursor.execute(
-                """INSERT INTO zim_tasks (z_selection_id, z_zim_schedule_id, z_status, z_task_id, z_requested_at)
-          VALUES (%s, %s, 'REQUESTED', %s, %s)
+                """INSERT INTO zim_tasks
+          (z_selection_id, z_zim_schedule_id, z_is_scheduled, z_status, z_task_id, z_requested_at)
+          VALUES (%s, %s, %s, 'REQUESTED', %s, %s)
           """,
                 (
                     selection.s_id,
                     zim_schedule_id,
+                    is_scheduled_int,
                     task_id,
                     utcnow().strftime(TS_FORMAT_WP10),
                 ),
@@ -1197,7 +1209,11 @@ def request_scheduled_zim_file_for_builder(
         return None
 
     task_id = request_zim_file_task_for_builder(
-        redis, wp10db, builder, zim_schedule_id=zim_schedule_id
+        redis,
+        wp10db,
+        builder,
+        zim_schedule_id=zim_schedule_id,
+        is_scheduled=True,
     )
 
     return task_id

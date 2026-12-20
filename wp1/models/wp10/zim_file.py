@@ -22,6 +22,7 @@ class ZimTask:
     z_updated_at: bytes | None = attr.ib(default=None)
     # Contains a ZimSchedule UUID v4 as UTF-8 bytes.
     z_zim_schedule_id: bytes | None = attr.ib(default=None)
+    z_is_scheduled: int | bool = attr.ib(default=0)
 
     @property
     def updated_at_dt(self) -> datetime.datetime:

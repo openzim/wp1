@@ -1781,7 +1781,7 @@ class BuilderTest(BaseWpOneDbTest):
         )
         with self.wp10db.cursor() as cursor:
             cursor.execute(
-                "SELECT z_task_id, z_status, z_requested_at"
+                "SELECT z_task_id, z_status, z_requested_at, z_is_scheduled"
                 " FROM zim_tasks"
                 " WHERE z_selection_id = 1"
             )
@@ -1789,6 +1789,7 @@ class BuilderTest(BaseWpOneDbTest):
         self.assertEqual(b"1234-a", data["z_task_id"])
         self.assertEqual(b"REQUESTED", data["z_status"])
         self.assertEqual(b"20221225000102", data["z_requested_at"])
+        self.assertEqual(0, data["z_is_scheduled"])
 
     @patch("wp1.logic.builder.zimfarm.create_or_update_zimfarm_schedule")
     @patch("wp1.logic.builder.zimfarm.request_zimfarm_task")
@@ -2340,6 +2341,7 @@ class BuilderTest(BaseWpOneDbTest):
             )
 
         self.assertEqual(b"test_task_id_456", actual_zim_file.z_task_id)
+        self.assertEqual(1, actual_zim_file.z_is_scheduled)
         mock_materialize_builder.assert_called_once()
         mock_request_zimfarm_task.assert_called_once()
 
@@ -2430,6 +2432,7 @@ class BuilderTest(BaseWpOneDbTest):
         )
 
         self.assertEqual(b"test_task_id_456", actual_zim_file.z_task_id)
+        self.assertEqual(1, actual_zim_file.z_is_scheduled)
         mock_materialize_builder.assert_called_once()
         mock_request_zimfarm_task.assert_called_once()
 

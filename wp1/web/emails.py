@@ -123,7 +123,8 @@ def _send_email(email_data):
 def respond_to_zim_task_completed(wp10db, zim_file: ZimTask, zim_schedule: ZimSchedule):
     """Handles a completed ZIM task by decrementing generations and notifying the user."""
     if (
-        zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id)
+        zim_file.z_is_scheduled
+        and zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id)
         and zim_schedule.s_remaining_generations is not None
         and zim_schedule.s_remaining_generations > 0
     ):

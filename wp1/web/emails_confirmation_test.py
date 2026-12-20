@@ -22,6 +22,7 @@ class EmailConfirmationTest(BaseWpOneDbTest):
             z_status=b"FILE_READY",
             z_task_id=b"test-task-id",
             z_zim_schedule_id=b"test-schedule-id",
+            z_is_scheduled=1,
         )
 
     @patch("wp1.web.emails.notify_user_for_scheduled_zim")

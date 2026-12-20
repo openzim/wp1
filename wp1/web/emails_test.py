@@ -29,6 +29,7 @@ class EmailsTest(BaseWpOneDbTest):
             z_zim_schedule_id=b"schedule_123",
             z_status=b"COMPLETED",
             z_task_id=b"test-task-id",
+            z_is_scheduled=1,
         )
 
         self.zim_schedule = ZimSchedule(
@@ -342,24 +343,26 @@ class EmailsTest(BaseWpOneDbTest):
     @patch("wp1.web.emails.requests.post")
     @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")
     @patch("wp1.zimfarm.requests.get")
-    def test_respond_to_zim_task_completed_final_generation_transition(
+    def test_respond_to_zim_task_completed_full_schedule_lifecycle(
         self, patched_get, mock_get_username, mock_post
     ):
-        """Test 1 -> 0 transition omits next generation notice in rendered email."""
-        final_schedule = ZimSchedule(
+        """Initial ZIM leaves s_remaining_generations unchanged; scheduled runs decrement
+        it down to 0, and only the final scheduled run omits the next-generation notice.
+        """
+        schedule = ZimSchedule(
             s_id=str(uuid.uuid4()).encode("utf-8"),
             s_builder_id=b"test-builder-id",
             s_email=b"test@example.com",
-            s_rq_job_id=b"test-job-id-final",
+            s_rq_job_id=b"test-job-id-lifecycle",
             s_last_updated_at=utcnow().strftime(TS_FORMAT_WP10).encode("utf-8"),
             s_interval=3,
-            s_remaining_generations=1,
+            s_remaining_generations=2,
             s_title=b"Test ZIM File",
             s_description=b"Test description",
             s_long_description=b"Test long description",
             s_email_confirmation_token=None,
         )
-        zim_schedules.insert_zim_schedule(self.wp10db, final_schedule)
+        zim_schedules.insert_zim_schedule(self.wp10db, schedule)
 
         resp = MagicMock()
         resp.json.return_value = {
@@ -372,23 +375,47 @@ class EmailsTest(BaseWpOneDbTest):
         mock_post_resp.status_code = 200
         mock_post.return_value = mock_post_resp
 
-        respond_to_zim_task_completed(self.wp10db, self.zim_task, final_schedule)
-
-        with self.wp10db.cursor() as cursor:
-            cursor.execute(
-                "SELECT s_remaining_generations FROM zim_schedules WHERE s_id = %s",
-                (final_schedule.s_id,),
-            )
-            row = cursor.fetchone()
-            self.assertEqual(0, row["s_remaining_generations"])
-
-        self.assertEqual(0, final_schedule.s_remaining_generations)
-        mock_post.assert_called_once()
-        email_html = mock_post.call_args.kwargs["data"]["html"]
-        self.assertNotIn("Next Scheduled Generation", email_html)
-        self.assertNotIn(
-            "Your next ZIM file will be automatically generated", email_html
+        initial_task = ZimTask(
+            z_id=100,
+            z_selection_id=b"sel-0",
+            z_zim_schedule_id=schedule.s_id,
+            z_status=b"FILE_READY",
+            z_task_id=b"initial-task",
+            z_is_scheduled=0,
         )
+        scheduled_tasks = [
+            ZimTask(
+                z_id=101,
+                z_selection_id=b"sel-1",
+                z_zim_schedule_id=schedule.s_id,
+                z_status=b"FILE_READY",
+                z_task_id=b"scheduled-task-1",
+                z_is_scheduled=1,
+            ),
+            ZimTask(
+                z_id=102,
+                z_selection_id=b"sel-2",
+                z_zim_schedule_id=schedule.s_id,
+                z_status=b"FILE_READY",
+                z_task_id=b"scheduled-task-2",
+                z_is_scheduled=1,
+            ),
+        ]
+
+        expected_remaining = [2, 1, 0]
+        for task, expected in zip([initial_task, *scheduled_tasks], expected_remaining):
+            respond_to_zim_task_completed(self.wp10db, task, schedule)
+            fetched = zim_schedules.get_zim_schedule(self.wp10db, schedule.s_id)
+            self.assertEqual(expected, fetched.s_remaining_generations)
+            self.assertEqual(expected, schedule.s_remaining_generations)
+
+        self.assertEqual(3, mock_post.call_count)
+        htmls = [call.kwargs["data"]["html"] for call in mock_post.call_args_list]
+        for html in htmls[:2]:
+            self.assertIn("Next Scheduled Generation", html)
+            self.assertIn("in <strong>3 months</strong>", html)
+        self.assertNotIn("Next Scheduled Generation", htmls[2])
+        self.assertNotIn("Your next ZIM file will be automatically generated", htmls[2])
 
     @patch("wp1.web.emails.send_zim_ready_email")
     @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")

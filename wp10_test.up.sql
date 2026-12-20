@@ -123,6 +123,7 @@ CREATE TABLE zim_tasks (
   z_id INTEGER NOT NULL PRIMARY KEY AUTO_INCREMENT,
   z_selection_id VARBINARY(255) NOT NULL,
   z_zim_schedule_id VARBINARY(36) NULL,
+  z_is_scheduled TINYINT(1) NOT NULL DEFAULT 0,
   z_status VARBINARY(255) DEFAULT "NOT_REQUESTED",
   z_task_id VARBINARY(255),
   z_requested_at BINARY(14),
