@@ -1155,8 +1155,11 @@ class BuildersTest(BaseWebTestcase):
     ):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
+        # Seed without remaining generations so the assertion below proves the
+        # value from the request was persisted.
         self._insert_zim_schedule(
             builder_id=b"1a-2b-3c-4d",
+            remaining_generations=None,
         )
 
         patched_request_zimfarm_task.return_value = "1234-a"
