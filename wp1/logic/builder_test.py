@@ -2330,7 +2330,10 @@ class BuilderTest(BaseWpOneDbTest):
 
         mock_request_zimfarm_task.return_value = "test_task_id_456"
 
-        with patch("wp1.logic.builder.importlib.import_module") as mock_import:
+        with (
+            patch("wp1.logic.builder.importlib.import_module") as mock_import,
+            patch.object(self.wp10db, "close") as mock_close,
+        ):
             mock_module = MagicMock()
             mock_module.Builder = MagicMock()
             mock_import.return_value = mock_module
@@ -2342,6 +2345,7 @@ class BuilderTest(BaseWpOneDbTest):
         self.assertEqual(b"test_task_id_456", actual_zim_file.z_task_id)
         mock_materialize_builder.assert_called_once()
         mock_request_zimfarm_task.assert_called_once()
+        mock_close.assert_called_once()
 
     @patch("wp1.logic.builder.importlib.import_module")
     @patch("wp1.logic.builder.wp10_connect")
@@ -2375,10 +2379,14 @@ class BuilderTest(BaseWpOneDbTest):
         mock_module = MagicMock()
         mock_module.Builder = None  # Simulate missing Builder class
         mock_import_module.return_value = mock_module
-        with self.assertRaises(ImportError) as cm:
-            actual = logic_builder.request_scheduled_zim_file_for_builder(
+        with (
+            patch.object(self.wp10db, "close") as mock_close,
+            self.assertRaises(ImportError),
+        ):
+            logic_builder.request_scheduled_zim_file_for_builder(
                 builder=self.builder, zim_schedule_id=b"schedule_123"
             )
+        mock_close.assert_called_once()
 
     @patch("wp1.logic.builder.importlib.import_module")
     @patch("wp1.logic.builder.materialize_builder")
@@ -2425,13 +2433,15 @@ class BuilderTest(BaseWpOneDbTest):
         mock_module.Builder = mock_builder_cls
         mock_import_module.return_value = mock_module
 
-        actual_zim_file = logic_builder.request_scheduled_zim_file_for_builder(
-            builder=self.builder, zim_schedule_id=b"schedule_123"
-        )
+        with patch.object(self.wp10db, "close") as mock_close:
+            actual_zim_file = logic_builder.request_scheduled_zim_file_for_builder(
+                builder=self.builder, zim_schedule_id=b"schedule_123"
+            )
 
         self.assertEqual(b"test_task_id_456", actual_zim_file.z_task_id)
         mock_materialize_builder.assert_called_once()
         mock_request_zimfarm_task.assert_called_once()
+        mock_close.assert_called_once()
 
     def _request_scheduled_zim_file(self, status, job):
         self._insert_builder()
@@ -2447,10 +2457,62 @@ class BuilderTest(BaseWpOneDbTest):
             patch("wp1.logic.builder.materialize_builder"),
             patch("wp1.logic.builder.get_current_job", return_value=job),
             patch("wp1.logic.builder.importlib.import_module"),
+            patch.object(self.wp10db, "close") as mock_close,
         ):
-            return logic_builder.request_scheduled_zim_file_for_builder(
-                builder=self.builder, zim_schedule_id=b"schedule_123"
+            try:
+                return logic_builder.request_scheduled_zim_file_for_builder(
+                    builder=self.builder, zim_schedule_id=b"schedule_123"
+                )
+            finally:
+                mock_close.assert_called_once()
+
+    def test_request_scheduled_zim_file_for_builder_closes_db_when_no_schedule_id(
+        self,
+    ):
+        self._insert_builder()
+        self._insert_selection(
+            1, "text/tab-separated-values", builder_id=self.builder.b_id, status="OK"
+        )
+        conn = self.connect_wp_one_db()
+
+        with (
+            patch("wp1.logic.builder.wp10_connect", return_value=conn),
+            patch("wp1.logic.builder.redis_connect"),
+            patch("wp1.logic.builder.connect_storage"),
+            patch("wp1.logic.builder.materialize_builder"),
+            patch("wp1.logic.builder.importlib.import_module"),
+        ):
+            actual = logic_builder.request_scheduled_zim_file_for_builder(
+                builder=self.builder, zim_schedule_id=None
             )
+
+        self.assertIsNone(actual)
+        self.assertFalse(conn.open)
+
+    def test_request_scheduled_zim_file_for_builder_closes_db_on_missing_builder_id(
+        self,
+    ):
+        conn = self.connect_wp_one_db()
+        builder_without_id = Builder(
+            b_id=None,
+            b_name=b"Missing ID",
+            b_user_id="1234",
+            b_project=b"en.wikipedia.fake",
+            b_model=b"wp1.selection.models.simple",
+            b_params=b"{}",
+        )
+
+        with (
+            patch("wp1.logic.builder.wp10_connect", return_value=conn),
+            patch("wp1.logic.builder.redis_connect"),
+            patch("wp1.logic.builder.connect_storage"),
+            self.assertRaises(ValueError),
+        ):
+            logic_builder.request_scheduled_zim_file_for_builder(
+                builder=builder_without_id, zim_schedule_id=b"schedule_123"
+            )
+
+        self.assertFalse(conn.open)
 
     @patch("wp1.logic.builder.zimfarm.request_zimfarm_task")
     def test_request_scheduled_zim_file_for_builder_retries_retryable_selection(
