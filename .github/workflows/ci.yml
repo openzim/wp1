@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python 3.14.4
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.14.4'
 
@@ -35,10 +35,10 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python 3.14.4
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.14.4'
 
@@ -55,12 +55,12 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Mirrors the Python version in .readthedocs.yaml, so a dependency
       # conflict here is the same one Read the Docs would hit.
       - name: Set up Python 3.9
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.9'
 
@@ -96,11 +96,11 @@ jobs:
         options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         # Don't need lfs because we're not referencing the dev-db in this workflow.
 
       - name: Set up Python 3.14.4
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.14.4'
 
@@ -130,19 +130,30 @@ jobs:
           files: ./coverage.xml
           fail_ci_if_error: false
 
-  frontend-cypress:
+  # The e2e suite is split into two shards that run in parallel. Shard a runs
+  # the specs listed in SHARD_A_SPECS (about half the suite's time on CI);
+  # shard b runs every other spec, so new spec files land there by default.
+  frontend-cypress-e2e:
     runs-on: ubuntu-24.04
 
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [a, b]
+
+    env:
+      SHARD_A_SPECS: cypress/e2e/zimFile.cy.js,cypress/e2e/editSelection.cy.js,cypress/e2e/updatePage.cy.js,cypress/e2e/combinator.cy.js
+
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Cypress 15 requires Node 20.1+; don't rely on whatever the runner
       # image happens to ship.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: wp1-frontend/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -170,15 +181,71 @@ jobs:
             'until curl -sf http://localhost:5173/ > /dev/null; do sleep 1; done'
 
       - name: Run frontend tests
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           cd wp1-frontend
-          pnpm exec cypress run
+          if [ "$SHARD" = a ]; then
+            specs=$SHARD_A_SPECS
+          else
+            specs=$(ls cypress/e2e/*.cy.js \
+              | grep -vxF "${SHARD_A_SPECS//,/$'\n'}" | paste -sd,)
+          fi
+          pnpm exec cypress run --spec "$specs"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         continue-on-error: true
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.shard }}
           path: |
             wp1-frontend/cypress/screenshots/*
             output.log
+
+  # Separate job so it runs in parallel with the e2e suite. Component tests
+  # mount single components on their own Vite dev server, so no build or
+  # static server is needed.
+  frontend-cypress-component:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: wp1-frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: wp1-frontend/pnpm-lock.yaml
+
+      - name: Install Javascript dependencies
+        run: cd wp1-frontend && pnpm install --frozen-lockfile
+
+      - name: Run frontend component tests
+        run: |
+          cd wp1-frontend
+          pnpm exec cypress run --component
+
+      - uses: actions/upload-artifact@v7
+        continue-on-error: true
+        if: always()
+        with:
+          name: component-screenshots
+          path: wp1-frontend/cypress/screenshots/*
+
+  # Branch protection requires a check named frontend-cypress. This job keeps
+  # that name stable and fails unless every Cypress job above succeeded.
+  # always() matters: a skipped required check counts as passing.
+  frontend-cypress:
+    if: always()
+    needs: [frontend-cypress-e2e, frontend-cypress-component]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Check Cypress job results
+        run: |
+          [ "${{ needs.frontend-cypress-e2e.result }}" = success ]
+          [ "${{ needs.frontend-cypress-component.result }}" = success ]

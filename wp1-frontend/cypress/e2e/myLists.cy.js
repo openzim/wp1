@@ -94,6 +94,16 @@ describe('the selections page', () => {
       cy.contains('34 articles').should('not.exist');
     });
 
+    it('shows the filters of a WikiProject query selection', () => {
+      stubDetailFor(
+        'aafcc4a2-cd5c-4236-85ca-3a10d16f13aa',
+        'wikiproject_query_builder.json'
+      );
+      cy.contains('.wp1r-railrow', 'updated list').click();
+      cy.get('#definition').should('contain.text', 'Title contains');
+      cy.get('#definition').should('contain.text', 'B-Class');
+    });
+
     it('disables Create ZIM when the selection failed to materialize', () => {
       stubDetailFor(
         '7368f534-27f5-4350-bfe3-23b90363df7b',
@@ -334,6 +344,45 @@ describe('the selections page', () => {
       cy.get('#retry-load-lists').click();
       cy.wait('@listRetry');
       cy.contains('.wp1r-railrow', 'simple list');
+    });
+  });
+
+  describe('when the session ends in another window', () => {
+    beforeEach(() => {
+      cy.intercept('v1/selection/lists', {
+        fixture: 'list_data.json',
+      }).as('list');
+      cy.intercept('v1/oauth/identify', { fixture: 'identity.json' }).as(
+        'login'
+      );
+      stubDetailFor(1, 'simple_builder.json');
+      cy.visit('/#/selections/user');
+      cy.wait('@login');
+      cy.contains('.wp1r-railrow', 'simple list');
+      cy.contains('header', 'WP1_user');
+
+      cy.intercept('v1/oauth/identify', {
+        statusCode: 401,
+        body: 'Unauthorized',
+      }).as('loggedOut');
+    });
+
+    it('shows the signed-out state after navigating', () => {
+      cy.window().then((win) => {
+        win.location.hash = '#/selections/new';
+      });
+      cy.wait('@loggedOut');
+      cy.contains('header', 'WP1_user').should('not.exist');
+      cy.contains('header a', 'Login');
+    });
+
+    it('shows the signed-out state when the tab becomes visible', () => {
+      cy.document().then((doc) => {
+        doc.dispatchEvent(new Event('visibilitychange'));
+      });
+      cy.wait('@loggedOut');
+      cy.contains('header', 'WP1_user').should('not.exist');
+      cy.contains('a', 'Sign in with Wikipedia');
     });
   });
 

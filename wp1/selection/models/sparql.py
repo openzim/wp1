@@ -35,7 +35,10 @@ class Builder(AbstractBuilder):
     """
 
     def _article_id_from_url(self, url: str) -> str:
-        return urllib.parse.unquote(url.split("/")[-1])
+        # The title is the whole path after /wiki/: article URLs keep the
+        # slashes of a title as they are (https://en.wikipedia.org/wiki/AC/DC).
+        path = urllib.parse.urlsplit(url).path
+        return urllib.parse.unquote(path.removeprefix("/wiki/"))
 
     def _extract_articles(
         self, project: str, query: str, data: dict[str, Any]

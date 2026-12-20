@@ -1153,54 +1153,62 @@ def request_scheduled_zim_file_for_builder(
 
     # Reconnect to the databases and storage (this is needed for scheduled tasks)
     wp10db = wp10_connect()
-    redis = redis_connect()
-    s3 = connect_storage()
-
-    if builder.b_id is None:
-        raise ValueError("Cannot request scheduled ZIM for builder without b_id")
-
-    # Rebuild the selection for the builder
-    builder = get_builder(wp10db, builder.b_id)
     try:
-        builder_cls = get_builder_module_class(builder.b_model.decode("utf-8"))
-    except ImportError as e:
-        logger.error(f"Failed to load builder module class: {e}")
-        raise
-    materialize_builder(
-        builder_cls, builder, "text/tab-separated-values", s3, redis, wp10db
-    )
+        redis = redis_connect()
+        s3 = connect_storage()
 
-    job = get_current_job()
-    selection = latest_selection_for(wp10db, builder.id, "text/tab-separated-values")
-    if selection is not None and logic_util.as_text(selection.s_status) == "CAN_RETRY":
-        if job is not None and (
-            job.number_of_retries is None
-            or job.number_of_retries < SCHEDULED_SELECTION_MAX_RETRIES
-        ):
-            logger.warning(
-                "Selection for builder id=%s can be retried, retrying scheduled job",
-                builder.id,
-            )
-            return Retry(
-                max=SCHEDULED_SELECTION_MAX_RETRIES,
-                interval=SCHEDULED_SELECTION_RETRY_INTERVAL,
-            )
-        raise Wp1SelectionError(
-            "Selection for builder id=%s still failed after %s retries"
-            % (builder.id, SCHEDULED_SELECTION_MAX_RETRIES)
+        if builder.b_id is None:
+            raise ValueError("Cannot request scheduled ZIM for builder without b_id")
+
+        # Rebuild the selection for the builder
+        builder = get_builder(wp10db, builder.b_id)
+        try:
+            builder_cls = get_builder_module_class(builder.b_model.decode("utf-8"))
+        except ImportError as e:
+            logger.error(f"Failed to load builder module class: {e}")
+            raise
+        materialize_builder(
+            builder_cls, builder, "text/tab-separated-values", s3, redis, wp10db
         )
-    if job is not None:
-        # RQ keeps counting retries across repeats, so each scheduled run starts fresh.
-        job.number_of_retries = 0
 
-    if zim_schedule_id is None:
-        return None
+        job = get_current_job()
+        selection = latest_selection_for(
+            wp10db, builder.id, "text/tab-separated-values"
+        )
+        if (
+            selection is not None
+            and logic_util.as_text(selection.s_status) == "CAN_RETRY"
+        ):
+            if job is not None and (
+                job.number_of_retries is None
+                or job.number_of_retries < SCHEDULED_SELECTION_MAX_RETRIES
+            ):
+                logger.warning(
+                    "Selection for builder id=%s can be retried, retrying scheduled job",
+                    builder.id,
+                )
+                return Retry(
+                    max=SCHEDULED_SELECTION_MAX_RETRIES,
+                    interval=SCHEDULED_SELECTION_RETRY_INTERVAL,
+                )
+            raise Wp1SelectionError(
+                "Selection for builder id=%s still failed after %s retries"
+                % (builder.id, SCHEDULED_SELECTION_MAX_RETRIES)
+            )
+        if job is not None:
+            # RQ keeps counting retries across repeats, so each scheduled run starts fresh.
+            job.number_of_retries = 0
 
-    task_id = request_zim_file_task_for_builder(
-        redis, wp10db, builder, zim_schedule_id=zim_schedule_id
-    )
+        if zim_schedule_id is None:
+            return None
 
-    return task_id
+        task_id = request_zim_file_task_for_builder(
+            redis, wp10db, builder, zim_schedule_id=zim_schedule_id
+        )
+
+        return task_id
+    finally:
+        wp10db.close()
 
 
 def handle_zim_generation(
@@ -1284,13 +1292,9 @@ def zim_file_status_for(
     if not zim_file:
         return data
 
-    base_url = zimfarm.get_zimfarm_url()
     data["status"] = zim_file.z_status.decode("utf-8")
     if zim_file.z_task_id:
-        data["error_url"] = "%s/tasks/%s" % (
-            base_url,
-            zim_file.z_task_id.decode("utf-8"),
-        )
+        data["error_url"] = zimfarm.task_page_url(zim_file.z_task_id.decode("utf-8"))
     if zim_file.z_updated_at:
         data["is_deleted"] = logic_selection.is_zim_file_deleted(
             logic_util.wp10_timestamp_to_unix(zim_file.z_updated_at)

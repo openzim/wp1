@@ -119,6 +119,7 @@ def _project_rating_query(
     quality_b=None,
     importance_b=None,
     pattern=None,
+    namespace=None,
     page=None,
     count=False,
     limit=100,
@@ -166,6 +167,9 @@ def _project_rating_query(
     if project_b_name is not None:
         query += " AND rating_b.r_project = %(r_project_b)s"
 
+    if namespace is not None:
+        query += " AND rating_a.r_namespace = %(r_namespace)s"
+
     if pattern is not None:
         query += " AND rating_a.r_article LIKE %(article_pattern_compiled)s"
 
@@ -206,6 +210,16 @@ def _project_rating_query(
     return query
 
 
+def _like_pattern(pattern):
+    """Turns a title search, as typed by a user, into a literal LIKE fragment.
+
+    Article titles are stored with underscores instead of spaces, and % and _
+    in what the user typed are title characters, not wildcards.
+    """
+    pattern = pattern.replace(" ", "_")
+    return pattern.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _project_rating_params(
     project_name,
     quality=None,
@@ -214,15 +228,17 @@ def _project_rating_params(
     quality_b=None,
     importance_b=None,
     pattern=None,
+    namespace=None,
 ):
     params = {
         "r_project": project_name,
         "r_quality": quality,
         "r_importance": importance,
+        "r_namespace": namespace,
     }
 
     if pattern is not None:
-        params["article_pattern_compiled"] = "%" + pattern + "%"
+        params["article_pattern_compiled"] = "%" + _like_pattern(pattern) + "%"
     if project_b_name is not None:
         params["r_project_b"] = project_b_name
     if quality_b is not None:
@@ -336,6 +352,8 @@ def iterate_project_rating_by_type(
     quality=None,
     importance=None,
     pattern=None,
+    namespace=None,
+    limit=None,
     batch_size=500,
 ):
     """Yields every Rating matching the filters, without pagination.
@@ -349,13 +367,15 @@ def iterate_project_rating_by_type(
         quality=quality,
         importance=importance,
         pattern=pattern,
-        limit=None,
+        namespace=namespace,
+        limit=limit,
     )
     params = _project_rating_params(
         project_name,
         quality=quality,
         importance=importance,
         pattern=pattern,
+        namespace=namespace,
     )
 
     with wp10db.cursor() as cursor:
@@ -389,7 +409,10 @@ def get_random_article(
     conditions = ["r_project = %s"]
     params = [project_name]
 
-    if quality:
+    if quality == b"Assessed-Class":
+        # Same meaning as in _project_rating_query: any quality but Unassessed.
+        conditions.append('r_quality != "Unassessed-Class"')
+    elif quality:
         conditions.append("r_quality = %s")
         params.append(quality)
     if importance:

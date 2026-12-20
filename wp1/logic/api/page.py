@@ -43,9 +43,13 @@ def get_redirect(title_with_ns):
 
     key = next(iter(res["query"]["pages"]))
     page = res["query"]["pages"][key]
+    title = page["title"].replace(" ", "_")
+    if page["ns"] != 0:
+        # Like get_moves, return the title without its namespace prefix.
+        title = RE_NAMESPACE.sub("", title)
     return {
         "ns": page["ns"],
-        "title": page["title"].replace(" ", "_"),
+        "title": title,
         "timestamp_dt": datetime.strptime(page["revisions"][0]["timestamp"], TS_FORMAT),
     }
 

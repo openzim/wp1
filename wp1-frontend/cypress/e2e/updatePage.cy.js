@@ -192,6 +192,9 @@ describe('the manual update page', () => {
         cy.intercept('v1/projects/Alien/update/progress', {
           body: { job: null, queue: { status: 'finished' } },
         }).as('progress');
+        // Fake only the polling timer, so the polling test can skip ahead
+        // instead of sleeping.
+        cy.clock(Date.now(), ['setInterval', 'clearInterval']);
         cy.visit('/#/update/Alien');
         cy.wait('@progress');
       });
@@ -209,8 +212,9 @@ describe('the manual update page', () => {
         // Polling runs every 2 seconds; after the job reports finished, no
         // further progress requests should be made.
         cy.contains('Your job is complete!');
-        cy.wait(2500);
-        cy.get('@progress.all').should('have.length', 1);
+        cy.window().then((win) => cy.spy(win, 'fetch').as('fetch'));
+        cy.tick(4000);
+        cy.get('@fetch').should('not.have.been.called');
       });
     });
   });

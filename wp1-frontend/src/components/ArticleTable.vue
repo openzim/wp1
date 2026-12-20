@@ -30,9 +30,12 @@
               >s</template
             ></span
           >
-          <a v-if="!projectIdB" :href="tsvUrl" download class="text-[12.5px]"
-            >Download all results as TSV</a
-          >
+          <span v-if="!projectIdB" class="flex gap-3 text-[12.5px]">
+            <router-link id="save-as-selection" :to="saveAsSelectionRoute"
+              >Save as selection</router-link
+            >
+            <a :href="tsvUrl" download>Download all results as TSV</a>
+          </span>
         </div>
         <ArticleTablePagination
           v-if="articleData.pagination.total_pages > 1"
@@ -272,7 +275,7 @@ export default {
       articleData: null,
       categoryLinks: {},
       loading: false,
-      loaderColor: '#2456c9',
+      loaderColor: 'var(--color-accent)',
       loaderSize: '1rem',
     };
   },
@@ -294,6 +297,35 @@ export default {
         return [];
       }
       return this.articleData['articles'];
+    },
+    saveAsSelectionRoute: function () {
+      const query = {
+        source: 'wikiproject_query',
+        wikiproject: this.projectId,
+      };
+      if (this.quality) {
+        query.quality = this.quality;
+      }
+      if (this.importance) {
+        query.importance = this.importance;
+      }
+      if (this.articlePattern) {
+        query.pattern = this.articlePattern;
+      }
+      query.name = this.suggestedSelectionName;
+      return { path: '/selections/new', query: query };
+    },
+    // A default name for "Save as selection" built from the filters, like
+    // "Baseball C-Class Mid", so the user doesn't have to type one.
+    suggestedSelectionName: function () {
+      const parts = [(this.projectId || '').replace(/_/g, ' ')];
+      if (this.quality) {
+        parts.push(this.quality);
+      }
+      if (this.importance) {
+        parts.push(this.importance.replace(/-Class$/, ''));
+      }
+      return parts.join(' ').trim();
     },
     tsvUrl: function () {
       const url = this.articlesUrl(false);
