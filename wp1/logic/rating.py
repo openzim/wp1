@@ -409,7 +409,10 @@ def get_random_article(
     conditions = ["r_project = %s"]
     params = [project_name]
 
-    if quality:
+    if quality == b"Assessed-Class":
+        # Same meaning as in _project_rating_query: any quality but Unassessed.
+        conditions.append('r_quality != "Unassessed-Class"')
+    elif quality:
         conditions.append("r_quality = %s")
         params.append(quality)
     if importance:
