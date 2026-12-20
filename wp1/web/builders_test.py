@@ -1144,10 +1144,14 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("204 NO CONTENT", rv.status)
 
+    @patch("wp1.logic.zim_schedules.send_zim_email_confirmation")
     @patch("wp1.zimfarm.request_zimfarm_task")
     @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
     def test_create_zim_file_for_builder_scheduled_repetitions_extra_fields(
-        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
+        self,
+        patched_create_zimfarm_schedule,
+        patched_request_zimfarm_task,
+        patched_send_confirmation,
     ):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
@@ -1183,6 +1187,19 @@ class BuildersTest(BaseWebTestcase):
                 },
             )
             self.assertEqual("204 NO CONTENT", rv.status)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_interval, s_remaining_generations, s_email "
+                "FROM zim_schedules WHERE s_id = %s",
+                (b"schedule_123",),
+            )
+            row = cursor.fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(6, row["s_interval"])
+        self.assertEqual(3, row["s_remaining_generations"])
+        self.assertEqual(b"test@example.com", row["s_email"])
+        patched_send_confirmation.assert_called_once()
 
     @patch("wp1.zimfarm.request_zimfarm_task")
     def test_create_zim_file_for_builder_scheduled_repetitions_missing_fields(
@@ -1267,47 +1284,6 @@ class BuildersTest(BaseWebTestcase):
                 },
             )
             # Expecting a 204 NO CONTENT response since the empty dict is treated as None
-            self.assertEqual("204 NO CONTENT", rv.status)
-
-    @patch("wp1.zimfarm.request_zimfarm_task")
-    @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
-    def test_create_zim_file_for_builder_scheduled_repetitions_extra_fields(
-        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
-    ):
-        builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
-        self._insert_zim_schedule(
-            schedule_id=b"schedule_123",
-            builder_id=builder_id.encode("utf-8"),
-            rq_job_id=b"task-id-1234",
-            last_updated_at="20221225000102",
-        )
-        patched_request_zimfarm_task.return_value = "1234-a"
-        patched_create_zimfarm_schedule.return_value = ZimSchedule(
-            s_id=b"schedule_123",
-            s_builder_id=b"1a-2b-3c-4d",
-            s_rq_job_id=b"rq_job_id_123",
-            s_last_updated_at=b"20240101000000",
-            s_email_confirmation_token=None,
-        )
-
-        self.app = create_app()
-        with self.override_db(self.app), self.app.test_client() as client:
-            with client.session_transaction() as sess:
-                sess["user"] = self.USER
-            rv = client.post(
-                "/v1/builders/%s/zim" % builder_id,
-                json={
-                    "title": "Test title",
-                    "description": "Test description",
-                    "scheduled_repetitions": {
-                        "repetition_period_in_months": 6,
-                        "number_of_repetitions": 3,
-                        "email": "test@example.com",
-                        "extra_field": "should be ignored",
-                    },
-                },
-            )
             self.assertEqual("204 NO CONTENT", rv.status)
 
     @patch(
