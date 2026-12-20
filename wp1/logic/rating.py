@@ -174,7 +174,7 @@ def _project_rating_query(
         query += " AND rating_a.r_article LIKE %(article_pattern_compiled)s"
 
     if quality is not None:
-        if quality == b"Assessed-Class":
+        if quality in (b"Assessed-Class", "Assessed-Class"):
             query += ' AND rating_a.r_quality != "Unassessed-Class"'
         else:
             query += " AND rating_a.r_quality = %(r_quality)s"
@@ -183,7 +183,7 @@ def _project_rating_query(
 
     if project_b_name is not None:
         if quality_b is not None:
-            if quality_b == b"Assessed-Class":
+            if quality_b in (b"Assessed-Class", "Assessed-Class"):
                 query += ' AND rating_b.r_quality != "Unassessed-Class"'
             else:
                 query += " AND rating_b.r_quality = %(r_quality_b)s"
@@ -409,7 +409,7 @@ def get_random_article(
     conditions = ["r_project = %s"]
     params = [project_name]
 
-    if quality == b"Assessed-Class":
+    if quality in (b"Assessed-Class", "Assessed-Class"):
         # Same meaning as in _project_rating_query: any quality but Unassessed.
         conditions.append('r_quality != "Unassessed-Class"')
     elif quality:

@@ -371,6 +371,33 @@ class ProjectTest(BaseWebTestcase):
             )
             self.assertEqual("200 OK", rv.status)
 
+    def test_articles_project_b_quality_right_assessed(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES (%s, 0, 'Only_B_Unassessed', 0, %s, "
+                " '20191225T00:00:00', 'Low-Class', '20191226T00:00:00')",
+                [
+                    ("Project 0", "FA-Class"),
+                    ("Project 1", "Unassessed-Class"),
+                ],
+            )
+        self.wp10db.commit()
+
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/projects/Project 0/articles?projectB=Project 1&qualityB=Assessed-Class&numRows=500"
+            )
+            self.assertEqual("200 OK", rv.status)
+            data = json.loads(rv.data)
+            self.assertEqual(150, data["pagination"]["total"])
+            self.assertEqual(150, len(data["articles"]))
+            for _, article_b in data["articles"]:
+                self.assertNotEqual("Only B Unassessed", article_b["article"])
+                self.assertNotEqual("Unassessed-Class", article_b["quality"])
+
     def test_articles_project_b_quality_both(self):
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.get(
