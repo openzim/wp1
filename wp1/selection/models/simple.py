@@ -84,4 +84,6 @@ class Builder(AbstractBuilder):
                 "The list contained the following invalid characters: "
                 + ", ".join(forbidden_chars)
             )
+        if not valid_article_names and not invalid_article_names:
+            errors.append("Empty List")
         return (valid_article_names, invalid_article_names, errors)
