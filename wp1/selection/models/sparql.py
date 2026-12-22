@@ -53,26 +53,15 @@ class Builder(AbstractBuilder):
         parse_results = parser.parseQuery(query)
         q = algebra.translateQuery(parse_results, initNs=WIKIDATA_PREFIXES)
 
+        bindings = data.get("results", {}).get("bindings", [])
         urls: list[str] = []
-        # Check every variable that appears in the query graph.
         for variable in [str(v) for v in q.algebra._vars]:
-            has_struct = len(data.get("results", {}).get("bindings", [])) > 0
-            if not has_struct:
-                continue
-            if not data["results"]["bindings"][0].get(variable):
-                # There is no binding for this variable. Maybe it's some kind of
-                # special variable. Just skip it.
-                continue
-            test_url = data["results"]["bindings"][0][variable]["value"]
-            if project in test_url:
-                # If the project, which is a URL, appears in the binding, it's probably
-                # an article URL on that project's site. Collect all the urls and break
-                # because we've got the list.
-                urls = [
-                    d[variable]["value"]
-                    for d in data["results"]["bindings"]
-                    if variable in d
-                ]
+            urls = [
+                row[variable]["value"]
+                for row in bindings
+                if variable in row and project in row[variable]["value"]
+            ]
+            if urls:
                 break
 
         # The final return value is the article ID for each url.
