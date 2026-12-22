@@ -40,6 +40,13 @@ class Builder(AbstractBuilder):
         path = urllib.parse.urlsplit(url).path
         return urllib.parse.unquote(path.removeprefix("/wiki/"))
 
+    def _is_article_url(self, project: str, value: str) -> bool:
+        # Compare the host exactly: a substring test would also accept other
+        # wikis (ar.wikipedia.org is part of bar.wikipedia.org) and literals
+        # that merely mention the project.
+        parts = urllib.parse.urlsplit(value)
+        return parts.netloc == project and parts.path.startswith("/wiki/")
+
     def _extract_articles(
         self, project: str, query: str, data: dict[str, Any]
     ) -> list[str]:
@@ -59,7 +66,8 @@ class Builder(AbstractBuilder):
             urls = [
                 row[variable]["value"]
                 for row in bindings
-                if variable in row and project in row[variable]["value"]
+                if variable in row
+                and self._is_article_url(project, row[variable]["value"])
             ]
             if urls:
                 break
