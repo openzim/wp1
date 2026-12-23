@@ -2347,6 +2347,89 @@ class BuilderTest(BaseWpOneDbTest):
         mock_request_zimfarm_task.assert_called_once()
         mock_close.assert_called_once()
 
+    def test_scheduled_rebuild_with_ready_zim_requests_once(self):
+        builder_id = self._insert_builder(zim_version=1)
+        self._insert_zim_schedule(title=b"Example", description=b"Example description")
+        self._insert_selection(1, "text/tab-separated-values", zim_file_ready=True)
+
+        with (
+            patch("wp1.logic.builder.wp10_connect", return_value=self.wp10db),
+            patch("wp1.logic.builder.redis_connect"),
+            patch("wp1.logic.builder.connect_storage"),
+            patch(
+                "wp1.logic.builder.logic_sites.dbname_for_project",
+                return_value="enwiki",
+            ),
+            patch(
+                "wp1.logic.builder.zimfarm.create_or_update_zimfarm_schedule",
+                return_value=ZimSchedule(
+                    s_id=b"schedule_123",
+                    s_builder_id=builder_id,
+                    s_last_updated_at=b"20191225044444",
+                ),
+            ) as create_schedule,
+            patch(
+                "wp1.logic.builder.zimfarm.request_zimfarm_task",
+                return_value="scheduled-task",
+            ) as request_task,
+            patch.object(self.wp10db, "close"),
+        ):
+            zim = logic_builder.request_scheduled_zim_file_for_builder(
+                self.builder, b"schedule_123"
+            )
+
+        request_task.assert_called_once()
+        create_schedule.assert_not_called()
+        assert isinstance(zim, ZimTask)
+        self.assertEqual(b"scheduled-task", zim.z_task_id)
+        self.assertEqual(b"schedule_123", zim.z_zim_schedule_id)
+        selection = logic_builder.latest_selection_for(
+            self.wp10db, builder_id, "text/tab-separated-values"
+        )
+        assert selection is not None
+        self.assertEqual(2, selection.s_version)
+        self.assertEqual(selection.s_id, zim.z_selection_id)
+
+    def test_scheduled_retry_with_ready_zim_does_not_request_generation(self):
+        self.builder.b_params = b'{"list": []}'
+        builder_id = self._insert_builder(zim_version=1)
+        self._insert_zim_schedule(title=b"Example", description=b"Example description")
+        self._insert_selection(1, "text/tab-separated-values", zim_file_ready=True)
+
+        with (
+            patch("wp1.logic.builder.wp10_connect", return_value=self.wp10db),
+            patch("wp1.logic.builder.redis_connect"),
+            patch("wp1.logic.builder.connect_storage"),
+            patch(
+                "wp1.logic.builder.logic_sites.dbname_for_project",
+                return_value="enwiki",
+            ),
+            patch(
+                "wp1.logic.builder.get_current_job",
+                return_value=MagicMock(number_of_retries=None),
+            ),
+            patch(
+                "wp1.logic.builder.zimfarm.create_or_update_zimfarm_schedule"
+            ) as create_schedule,
+            patch("wp1.logic.builder.zimfarm.request_zimfarm_task") as request_task,
+            patch.object(self.wp10db, "close"),
+        ):
+            result = logic_builder.request_scheduled_zim_file_for_builder(
+                self.builder, b"schedule_123"
+            )
+
+        self.assertIsInstance(result, Retry)
+        create_schedule.assert_not_called()
+        request_task.assert_not_called()
+        selection = logic_builder.latest_selection_for(
+            self.wp10db, builder_id, "text/tab-separated-values"
+        )
+        assert selection is not None
+        self.assertEqual(b"CAN_RETRY", selection.s_status)
+        ready_zim = logic_builder.latest_zim_file_for(self.wp10db, builder_id)
+        assert ready_zim is not None
+        self.assertEqual(b"FILE_READY", ready_zim.z_status)
+
     @patch("wp1.logic.builder.importlib.import_module")
     @patch("wp1.logic.builder.wp10_connect")
     @patch("wp1.logic.builder.redis_connect")

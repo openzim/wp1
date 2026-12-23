@@ -613,6 +613,8 @@ def materialize_builder(
     s3: KiwixStorage | None = None,
     redis: Redis | None = None,
     wp10db: Connection | None = None,
+    *,
+    regenerate_zim: bool = True,
 ) -> None:
     """
     Materializes a builder selection using the given builder class and content type.
@@ -646,7 +648,7 @@ def materialize_builder(
         materializer.materialize(s3, wp10db, builder, content_type, next_version)
         update_current_version(wp10db, builder, next_version)
         updated = maybe_update_selection_zim_version(wp10db, builder, next_version)
-        if not updated:
+        if not updated and regenerate_zim:
             # The ZIM file was not updated, which means there's an existing ZIM
             # that's ready that needs to be replaced. Schedule the ZIM file to
             # be automatically created. We don't need to do this if the ZIM
@@ -1168,7 +1170,13 @@ def request_scheduled_zim_file_for_builder(
             logger.error(f"Failed to load builder module class: {e}")
             raise
         materialize_builder(
-            builder_cls, builder, "text/tab-separated-values", s3, redis, wp10db
+            builder_cls,
+            builder,
+            "text/tab-separated-values",
+            s3,
+            redis,
+            wp10db,
+            regenerate_zim=zim_schedule_id is None,
         )
 
         job = get_current_job()
