@@ -298,6 +298,40 @@ class EmailsTest(BaseWpOneDbTest):
     @patch("wp1.web.emails.send_zim_ready_email")
     @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")
     @patch("wp1.web.emails.zimfarm.zim_file_url_for_task_id")
+    def test_respond_to_zim_task_completed_second_to_last_generation(
+        self, mock_zimfile_url, mock_get_username, mock_send_email
+    ):
+        """A count of 1 means one more ZIM is coming, so the email says so.
+
+        s_remaining_generations doesn't count the ZIM requested right away, so
+        the count reaches 0 one completion before the last ZIM.
+        """
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "UPDATE zim_schedules SET s_remaining_generations = 1 WHERE s_id = %s",
+                (self.zim_schedule.s_id,),
+            )
+        self.wp10db.commit()
+        self.zim_schedule.s_remaining_generations = 1
+
+        mock_zimfile_url.return_value = "https://download.example.com/test.zim"
+        mock_get_username.return_value = "testuser"
+
+        respond_to_zim_task_completed(self.wp10db, self.zim_task, self.zim_schedule)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_remaining_generations FROM zim_schedules WHERE s_id = %s",
+                (self.zim_schedule.s_id,),
+            )
+            self.assertEqual(0, cursor.fetchone()["s_remaining_generations"])
+
+        mock_send_email.assert_called_once()
+        self.assertEqual(3, mock_send_email.call_args.kwargs["next_generation_months"])
+
+    @patch("wp1.web.emails.send_zim_ready_email")
+    @patch("wp1.web.emails.zim_schedules.get_username_by_zim_schedule_id")
+    @patch("wp1.web.emails.zimfarm.zim_file_url_for_task_id")
     @patch("wp1.web.emails.zim_schedules.decrement_remaining_generations")
     def test_respond_to_zim_task_completed_no_remaining_generations(
         self, mock_decrement, mock_zimfile_url, mock_get_username, mock_send_email
