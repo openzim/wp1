@@ -107,6 +107,10 @@ class InvalidZimFlavourError(ZimFarmError):
     pass
 
 
+class ZimFarmSelectionNotReadyError(ZimFarmError):
+    pass
+
+
 class ZimFarmTooManyArticlesError(ZimFarmError):
 
     def user_message(self):
