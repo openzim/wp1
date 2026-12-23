@@ -61,4 +61,77 @@ describe('the compare projects page', () => {
       cy.contains('Alien vs. Predator (film)');
     });
   });
+
+  describe('updating projects after comparing', () => {
+    it('updates the URL when changing Project A while preserving filters and resetting page', () => {
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        cy.intercept('v1/projects/Alien/articles?*projectB=Aesthetics*', {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        }).as('compareAlienAestheticsFiltered');
+        cy.intercept('v1/projects/Water/articles?*projectB=Aesthetics*', {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        }).as('compareWaterAesthetics');
+      });
+
+      cy.visit('/#/compare/Alien/Aesthetics?quality=FA-Class&page=2');
+      cy.wait('@compareAlienAestheticsFiltered');
+
+      cy.get('input.search').eq(0).clear().type('Water');
+      cy.contains('.results:visible .result', /^Water$/).click();
+
+      cy.url().should('include', '/#/compare/Water/Aesthetics');
+      cy.url().should('include', 'quality=FA-Class');
+      cy.url().should('not.include', 'page=2');
+      cy.wait('@compareWaterAesthetics');
+    });
+    it('updates the URL when changing Project B after clicking Compare', () => {
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        cy.intercept('v1/projects/Alien/articles?projectB=Water*', {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        }).as('compareAlienWater');
+      });
+
+      cy.intercept('v1/projects/', { fixture: 'projects.json' }).as('projects');
+      cy.visit('/#/compare');
+      cy.wait(['@projects', '@projects']);
+      cy.get('input.search').eq(0).type('Alien');
+      cy.get('.results:visible .result').first().click();
+      cy.get('input.search').eq(1).type('Aesthetics');
+      cy.get('.results:visible .result').first().click();
+      cy.contains('button', 'Compare').click();
+      cy.wait('@compareArticles');
+
+      cy.get('input.search').eq(1).clear().type('Water');
+      cy.contains('.results:visible .result', /^Water$/).click();
+
+      cy.url().should('include', '/#/compare/Alien/Water');
+      cy.wait('@compareAlienWater');
+    });
+
+    it('does not navigate to /null when project autocompletes resolve at different times', () => {
+      cy.fixture('projects.json').then((projects) => {
+        let count = 0;
+        cy.intercept('v1/projects/', (req) => {
+          count += 1;
+          req.reply({
+            delay: count === 2 ? 150 : 0,
+            body: projects,
+          });
+        }).as('staggeredProjects');
+      });
+
+      cy.visit('/#/compare/Alien/Aesthetics');
+      cy.wait(['@staggeredProjects', '@staggeredProjects']);
+      cy.wait('@compareArticles');
+
+      cy.url().should('not.include', '/null');
+      cy.url().should('include', '/#/compare/Alien/Aesthetics');
+      cy.get('input.search').eq(0).should('have.value', 'Alien');
+      cy.get('input.search').eq(1).should('have.value', 'Aesthetics');
+      cy.contains('Alien vs. Predator (film)');
+    });
+  });
 });
