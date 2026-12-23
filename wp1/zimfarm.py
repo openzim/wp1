@@ -541,7 +541,7 @@ def _get_selection_for_zim(wp10db, builder):
     )
     if (
         selection is None
-        or selection.s_status not in (b"OK", "OK")
+        or util.as_text(selection.s_status) != "OK"
         or not selection.s_object_key
         or selection.s_article_count == 0
     ):
