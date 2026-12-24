@@ -78,7 +78,8 @@ class Builder(AbstractBuilder):
                 article_name = decoded_item.replace(wiki_prefix, "").replace(
                     index_prefix, ""
                 )
-                if article_name.strip():
+                # MediaWiki treats underscores as spaces, so "_" is blank too.
+                if article_name.replace("_", " ").strip():
                     valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(

@@ -191,6 +191,8 @@ of text than an actual article name.",
             ["# Heading", "   "],
             ["https://en.wikipedia.org/wiki/"],
             ["https://en.wikipedia.org/w/index.php?title="],
+            ["https://en.wikipedia.org/wiki/_"],
+            ["https://en.wikipedia.org/wiki/%20%5F"],
         ):
             with self.subTest(items=items):
                 actual = simple_test_builder.validate(list=items)
