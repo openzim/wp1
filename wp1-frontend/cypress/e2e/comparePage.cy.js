@@ -133,5 +133,59 @@ describe('the compare projects page', () => {
       cy.get('input.search').eq(1).should('have.value', 'Aesthetics');
       cy.contains('Alien vs. Predator (film)');
     });
+
+    it('resets page when changing a rating dropdown on page 2+ while preserving initial page=2 load', () => {
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        cy.intercept('v1/projects/Alien/articles?projectB=Aesthetics&page=2', {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        }).as('comparePage2');
+        cy.intercept(
+          'v1/projects/Alien/articles?quality=FA-Class&projectB=Aesthetics',
+          {
+            ...articles,
+            articles: articles.articles.map((article) => [article, article]),
+          }
+        ).as('compareFA');
+      });
+
+      cy.visit('/#/compare/Alien/Aesthetics?page=2');
+      cy.wait('@comparePage2');
+      cy.url().should('include', 'page=2');
+
+      cy.get('select').eq(0).select('FA-Class');
+
+      cy.wait('@compareFA');
+      cy.url().should('include', 'quality=FA-Class');
+      cy.url().should('not.include', 'page=2');
+      cy.get('#page-input').should('have.value', '1');
+    });
+
+    it('resets page when changing the filter bar name pattern on page 2+', () => {
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        cy.intercept('v1/projects/Alien/articles?projectB=Aesthetics&page=2', {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        }).as('comparePage2');
+        cy.intercept(
+          'v1/projects/Alien/articles?projectB=Aesthetics&articlePattern=Predator',
+          {
+            ...articles,
+            articles: articles.articles.map((article) => [article, article]),
+          }
+        ).as('comparePredator');
+      });
+
+      cy.visit('/#/compare/Alien/Aesthetics?page=2');
+      cy.wait('@comparePage2');
+
+      cy.get('#updateName').type('Predator');
+      cy.get('#updateRating').click();
+
+      cy.wait('@comparePredator');
+      cy.url().should('include', 'articlePattern=Predator');
+      cy.url().should('not.include', 'page=2');
+      cy.get('#page-input').should('have.value', '1');
+    });
   });
 });

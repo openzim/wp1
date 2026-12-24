@@ -248,7 +248,26 @@
       </template>
 
       <div v-else class="py-10 text-center text-[14px] text-ink-3">
-        No results to display
+        <template v-if="articleData.pagination.total > 0">
+          <p class="m-0">
+            No results on page {{ page || 1 }} ({{
+              articleData.pagination.total
+            }}
+            total across {{ articleData.pagination.total_pages }} page<template
+              v-if="articleData.pagination.total_pages !== 1"
+              >s</template
+            >).
+          </p>
+          <button
+            id="goToFirstPage"
+            type="button"
+            class="wp1r-btn-secondary mt-3 h-7 px-3"
+            @click="onUpdatePage(1)"
+          >
+            Go to page 1
+          </button>
+        </template>
+        <template v-else>No results to display</template>
       </div>
     </div>
   </div>
