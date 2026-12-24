@@ -241,6 +241,17 @@ class ZimFarmTest(BaseWpOneDbTest):
                 None, self.selection, "Tile", "Desc", "Long Desc"
             )
 
+    def test_get_webhook_url(self):
+        self.assertEqual(
+            "http://test.server.fake/v1/builders/zim/status?token=hook-token-abc",
+            zimfarm.get_webhook_url(),
+        )
+
+    def test_get_webhook_url_without_hook_token(self):
+        for token in (None, ""):
+            with self.subTest(token=token), override_settings(ZIMFARM_HOOK_TOKEN=token):
+                self.assertIsNone(zimfarm.get_webhook_url())
+
     def test_task_page_url_without_ui_url(self):
         self.assertEqual(
             "https://fake.farm/v2/tasks/task-id-1234",

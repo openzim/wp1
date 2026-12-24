@@ -1575,6 +1575,34 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("403 FORBIDDEN", rv.status)
 
+    def test_update_zimfarm_status_missing_and_non_ascii_token(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for url in (
+                "/v1/builders/zim/status",
+                "/v1/builders/zim/status?token=",
+                "/v1/builders/zim/status?token=%C3%A9",
+            ):
+                with self.subTest(url=url):
+                    rv = client.post(url, json={"id": "task-id-1234", "foo": "bar"})
+                    self.assertEqual("403 FORBIDDEN", rv.status)
+
+    def test_update_zimfarm_status_rejects_when_hook_token_unconfigured(self):
+        for configured_token in (None, ""):
+            with override_settings(ZIMFARM_HOOK_TOKEN=configured_token):
+                self.app = create_app()
+                with self.override_db(self.app), self.app.test_client() as client:
+                    for url in (
+                        "/v1/builders/zim/status",
+                        "/v1/builders/zim/status?token=",
+                        "/v1/builders/zim/status?token=anything",
+                    ):
+                        with self.subTest(configured_token=configured_token, url=url):
+                            rv = client.post(
+                                url, json={"id": "task-id-1234", "foo": "bar"}
+                            )
+                            self.assertEqual("403 FORBIDDEN", rv.status)
+
     def test_update_zimfarm_status_invalid_payload(self):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
@@ -1589,6 +1617,21 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("400 BAD REQUEST", rv.status)
 
+    def test_update_zimfarm_status_non_object_payload(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for kwargs in (
+                {"json": ["task-id-1234"]},
+                {"json": "task-id-1234"},
+                {"data": "not json", "content_type": "application/json"},
+                {"data": "id=task-id-1234", "content_type": "text/plain"},
+            ):
+                with self.subTest(kwargs=kwargs):
+                    rv = client.post(
+                        "/v1/builders/zim/status?token=hook-token-abc", **kwargs
+                    )
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+
     def test_update_zimfarm_status_not_found_task_id(self):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
@@ -1602,6 +1645,47 @@ class BuildersTest(BaseWebTestcase):
                 json={"id": "task-id-not-found", "foo": "bar"},
             )
             self.assertEqual("204 NO CONTENT", rv.status)
+
+    def test_update_zimfarm_status_unknown_task_id_uploaded_zim(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={
+                    "id": "task-id-not-found",
+                    "status": "succeeded",
+                    "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                },
+            )
+            self.assertEqual(500, rv.status_code)
+            self.assertIn(b"ZIM not found for task_id task-id-not-found", rv.data)
+
+    def test_update_zimfarm_status_task_without_schedule_id_uploaded_zim(self):
+        builder_id = self._insert_builder()
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO selections
+                   (s_id, s_builder_id, s_content_type, s_updated_at, s_version, s_object_key)
+                 VALUES (1, %s, 'text/tab-separated-values', '20201225105544', 1, 'object_key')""",
+                (builder_id,),
+            )
+            cursor.execute("""INSERT INTO zim_tasks
+                   (z_id, z_selection_id, z_task_id, z_status, z_zim_schedule_id)
+                 VALUES (1, 1, 'task-id-no-schedule', 'REQUESTED', NULL)""")
+        self.wp10db.commit()
+
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={
+                    "id": "task-id-no-schedule",
+                    "status": "succeeded",
+                    "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                },
+            )
+            self.assertEqual(500, rv.status_code)
+            self.assertIn(b"ZIM not found for task_id task-id-no-schedule", rv.data)
 
     @patch(
         "wp1.logic.selection.utcnow",
