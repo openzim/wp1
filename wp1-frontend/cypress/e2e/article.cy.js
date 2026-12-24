@@ -256,4 +256,39 @@ describe('the article page', () => {
       });
     });
   });
+
+  it('renders rows safely when rating timestamps are null', () => {
+    cy.fixture('articles_alien_top_fa.json').then((data) => {
+      cy.intercept('v1/projects/Alien/articles', {
+        ...data,
+        articles: [
+          {
+            ...data.articles[0],
+            importance_updated: null,
+            quality_updated: null,
+          },
+          data.articles[1],
+        ],
+      }).as('nullTsArticles');
+    });
+
+    cy.visit('/#/project/Alien/articles');
+    cy.wait('@nullTsArticles');
+
+    cy.get('tbody tr').should('have.length', 2);
+    cy.get('tbody tr')
+      .eq(0)
+      .within(() => {
+        cy.contains('Alien vs. Predator (film)').should('be.visible');
+        cy.get('td').eq(4).should('have.text', '—');
+        cy.get('td').eq(6).should('have.text', '—');
+        cy.get('a[href*="timestamp=null"]').should('not.exist');
+      });
+    cy.get('tbody tr')
+      .eq(1)
+      .within(() => {
+        cy.get('td').eq(4).should('contain.text', '2015-11-27');
+        cy.get('td').eq(6).should('contain.text', '2013-06-12');
+      });
+  });
 });
