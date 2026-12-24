@@ -50,6 +50,9 @@ class Builder(AbstractBuilder):
         valid_article_names = []
         forbidden_chars = []
         errors = []
+        project_domain = params.get("project", "en.wikipedia.org")
+        wiki_prefix = f"https://{project_domain}/wiki/"
+        index_prefix = f"https://{project_domain}/w/index.php?title="
         for item in params["list"]:
             is_valid = True
             item = item.strip().replace(" ", "_")
@@ -57,7 +60,15 @@ class Builder(AbstractBuilder):
             if item == "" or item.startswith("#"):
                 continue
             decoded_item = urllib.parse.unquote(item)
-            len_item = len(decoded_item.encode("utf-8"))
+            if item.startswith(wiki_prefix):
+                title = item.removeprefix(wiki_prefix).partition("?")[0]
+                article_name = urllib.parse.unquote(title)
+            elif item.startswith(index_prefix):
+                title = item.removeprefix(index_prefix).partition("&")[0]
+                article_name = urllib.parse.unquote_plus(title)
+            else:
+                article_name = decoded_item
+            len_item = len(article_name.encode("utf-8"))
             char_set = ["#", "<", ">", "[", "]", "{", "}", "|"]
             for forbidden_character in char_set:
                 if forbidden_character in decoded_item:
@@ -70,14 +81,6 @@ class Builder(AbstractBuilder):
                 invalid_article_names.append(decoded_item)
                 is_valid = False
             if is_valid:
-                project_domain = "en.wikipedia.org"
-                if "project" in params:
-                    project_domain = params["project"]
-                wiki_prefix = f"https://{project_domain}/wiki/"
-                index_prefix = f"https://{project_domain}/w/index.php?title="
-                article_name = decoded_item.replace(wiki_prefix, "").replace(
-                    index_prefix, ""
-                )
                 valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(
