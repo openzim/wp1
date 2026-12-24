@@ -12,7 +12,6 @@ from wp1.selection.abstract_builder import AbstractBuilder
 logger = logging.getLogger(__name__)
 
 PETSCAN_HOST = "petscan.wmcloud.org"
-REQUEST_TIMEOUT = (10, 60)
 MAX_REDIRECTS = 5
 
 
@@ -37,21 +36,15 @@ class Builder(AbstractBuilder):
         )
 
     def _get_petscan_response(self, url: str) -> requests.Response:
-        """Fetch a PetScan URL with timeouts and validated redirects."""
+        """Fetch a PetScan URL, validating every redirect target."""
         current_url = url
         for _ in range(MAX_REDIRECTS + 1):
             try:
                 resp = requests.get(
                     current_url,
                     headers={"User-Agent": WP1_USER_AGENT},
-                    timeout=REQUEST_TIMEOUT,
                     allow_redirects=False,
                 )
-            except requests.exceptions.Timeout as e:
-                logger.exception("Request to Petscan server timed out")
-                raise Wp1RetryableSelectionError(
-                    "The request to Petscan timed out"
-                ) from e
             except requests.exceptions.RequestException as e:
                 logger.exception("Could not connect to Petscan server")
                 raise Wp1RetryableSelectionError("Could not connect to Petscan") from e

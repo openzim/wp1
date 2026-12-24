@@ -5,11 +5,7 @@ import requests
 from wp1.base_db_test import BaseWpOneDbTest, get_first_selection
 from wp1.exceptions import Wp1FatalSelectionError, Wp1RetryableSelectionError
 from wp1.models.wp10.builder import Builder
-from wp1.selection.models.petscan import (
-    MAX_REDIRECTS,
-    REQUEST_TIMEOUT,
-    Builder as PetscanBuilder,
-)
+from wp1.selection.models.petscan import MAX_REDIRECTS, Builder as PetscanBuilder
 
 
 class PetscanBuilderTest(BaseWpOneDbTest):
@@ -91,7 +87,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         mock_requests_get.assert_called_with(
             "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
-            timeout=REQUEST_TIMEOUT,
             allow_redirects=False,
         )
 
@@ -107,7 +102,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         mock_requests_get.assert_called_with(
             "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
-            timeout=REQUEST_TIMEOUT,
             allow_redirects=False,
         )
 
@@ -120,16 +114,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         mock_requests_get.return_value.text = self.mock_response
 
         with self.assertRaises(Wp1FatalSelectionError):
-            self.builder.build(
-                "text/tab-separated-values",
-                url="https://petscan.wmcloud.org/?psid=42",
-            )
-
-    @patch("wp1.selection.models.petscan.requests.get")
-    def test_build_timeout(self, mock_requests_get):
-        mock_requests_get.side_effect = requests.exceptions.Timeout
-
-        with self.assertRaises(Wp1RetryableSelectionError):
             self.builder.build(
                 "text/tab-separated-values",
                 url="https://petscan.wmcloud.org/?psid=42",
@@ -169,7 +153,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
                     headers={
                         "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
                     },
-                    timeout=REQUEST_TIMEOUT,
                     allow_redirects=False,
                 ),
                 call(
@@ -177,7 +160,6 @@ class PetscanBuilderTest(BaseWpOneDbTest):
                     headers={
                         "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
                     },
-                    timeout=REQUEST_TIMEOUT,
                     allow_redirects=False,
                 ),
             ],
