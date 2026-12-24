@@ -202,6 +202,30 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         self.assertEqual(b"Bar", actual)
 
     @patch("wp1.selection.models.sparql.requests")
+    def test_build_ignores_empty_article_titles(self, mock_requests):
+        response = MagicMock()
+        response.json.return_value = {
+            "results": {
+                "bindings": [
+                    {"url": {"value": "https://en.wikipedia.org/wiki/"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/Paris"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/%20"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/_"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/%5F%20"}},
+                ]
+            }
+        }
+        mock_requests.post.return_value = response
+
+        actual = self.builder.build(
+            "text/tab-separated-values",
+            project="en.wikipedia.org",
+            query="SELECT ?url WHERE { ?url schema:about ?item }",
+        )
+
+        self.assertEqual(b"Paris", actual)
+
+    @patch("wp1.selection.models.sparql.requests")
     def test_build_titles_with_slashes(self, mock_requests):
         # The query service leaves the slashes of a title as they are in the
         # article URL, as in https://en.wikipedia.org/wiki/AC/DC.

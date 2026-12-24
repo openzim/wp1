@@ -61,19 +61,19 @@ class Builder(AbstractBuilder):
         q = algebra.translateQuery(parse_results, initNs=WIKIDATA_PREFIXES)
 
         bindings = data.get("results", {}).get("bindings", [])
-        urls: list[str] = []
         for variable in [str(v) for v in q.algebra._vars]:
-            urls = [
-                row[variable]["value"]
+            titles = [
+                self._article_id_from_url(row[variable]["value"])
                 for row in bindings
                 if variable in row
                 and self._is_article_url(project, row[variable]["value"])
             ]
-            if urls:
-                break
-
-        # The final return value is the article ID for each url.
-        return [self._article_id_from_url(url) for url in urls]
+            # MediaWiki reads underscores in a title as spaces, so a title made
+            # only of underscores and whitespace is blank too.
+            articles = [title for title in titles if title.replace("_", " ").strip()]
+            if articles:
+                return articles
+        return []
 
     def build(self, content_type: str, **params: Any) -> bytes:
         if content_type != "text/tab-separated-values":
