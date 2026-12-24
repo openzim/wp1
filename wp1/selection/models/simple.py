@@ -41,23 +41,37 @@ class Builder(AbstractBuilder):
     def validate(
         self, **params: Any
     ) -> tuple[list[str] | str, list[str] | str, list[str]]:
-        if not params["list"]:
+        raw_list = params.get("list")
+        if not raw_list:
             return ([], [], ["Empty List"])
-        if len(("").join(params["list"])) > self.MAX_LIST_SIZE:
+        if not isinstance(raw_list, list) or not all(
+            isinstance(item, str) for item in raw_list
+        ):
+            return ([], [], ["List parameter must be a list of strings"])
+        if len(("").join(raw_list)) > self.MAX_LIST_SIZE:
             return ([], [], ["The list was longer than %s" % self.MAX_LIST_DESC])
+
+        project_domain = params.get("project")
+        if not isinstance(project_domain, str) or not project_domain:
+            project_domain = "en.wikipedia.org"
+        wiki_prefix = f"https://{project_domain}/wiki/"
+        index_prefix = f"https://{project_domain}/w/index.php?title="
 
         invalid_article_names = []
         valid_article_names = []
         forbidden_chars = []
         errors = []
-        for item in params["list"]:
+        for item in raw_list:
             is_valid = True
             item = item.strip().replace(" ", "_")
             # Ignore lines that are only whitespace or that start with a comment
             if item == "" or item.startswith("#"):
                 continue
             decoded_item = urllib.parse.unquote(item)
-            len_item = len(decoded_item.encode("utf-8"))
+            article_name = decoded_item.removeprefix(wiki_prefix).removeprefix(
+                index_prefix
+            )
+            len_item = len(article_name.encode("utf-8"))
             char_set = ["#", "<", ">", "[", "]", "{", "}", "|"]
             for forbidden_character in char_set:
                 if forbidden_character in decoded_item:
@@ -67,17 +81,10 @@ class Builder(AbstractBuilder):
                         is_valid = False
             if len_item > 256:
                 errors.append("The list contained an item longer than 256 bytes")
-                invalid_article_names.append(decoded_item)
-                is_valid = False
+                if is_valid:
+                    invalid_article_names.append(decoded_item)
+                    is_valid = False
             if is_valid:
-                project_domain = "en.wikipedia.org"
-                if "project" in params:
-                    project_domain = params["project"]
-                wiki_prefix = f"https://{project_domain}/wiki/"
-                index_prefix = f"https://{project_domain}/w/index.php?title="
-                article_name = decoded_item.replace(wiki_prefix, "").replace(
-                    index_prefix, ""
-                )
                 valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(

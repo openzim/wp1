@@ -486,6 +486,79 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("400 BAD REQUEST", rv.status)
 
+    def test_create_invalid_body_and_keys(self):
+        self.app = create_app()
+        invalid_payloads = [
+            [],
+            "not-a-dict",
+            None,
+            {"name": "my_list", "project": "p", "model": "wp1.selection.models.simple"},
+            {
+                "name": "my_list",
+                "project": "p",
+                "params": {"list": self.valid_article_name},
+            },
+            {
+                "project": "p",
+                "model": "wp1.selection.models.simple",
+                "params": {"list": self.valid_article_name},
+            },
+            {
+                "name": "my_list",
+                "model": "wp1.selection.models.simple",
+                "params": {"list": self.valid_article_name},
+            },
+            {
+                "name": "my_list",
+                "project": "p",
+                "model": 123,
+                "params": {"list": self.valid_article_name},
+            },
+            {
+                "name": "my_list",
+                "project": "p",
+                "model": "wp1.selection.models.simple",
+                "params": ["not-a-dict"],
+            },
+            {
+                "name": 123,
+                "project": "p",
+                "model": "wp1.selection.models.simple",
+                "params": {"list": self.valid_article_name},
+            },
+        ]
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            for payload in invalid_payloads:
+                with self.subTest(payload=payload):
+                    rv = client.post("/v1/builders/", json=payload)
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+            rv = client.post(
+                "/v1/builders/", data="{bad json", content_type="application/json"
+            )
+            self.assertEqual("400 BAD REQUEST", rv.status)
+
+    def test_update_invalid_body_and_keys(self):
+        builder_id = self._insert_builder()
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            for payload in (
+                [],
+                {"name": "my_list", "project": "p"},
+                {
+                    "name": "my_list",
+                    "project": "p",
+                    "model": "wp1.selection.models.simple",
+                    "params": "not-a-dict",
+                },
+            ):
+                with self.subTest(payload=payload):
+                    rv = client.post("/v1/builders/%s" % builder_id, json=payload)
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+
     def test_selection_unauthorized_user_create(self):
         self.app = create_app()
         with self.app.test_client() as client:

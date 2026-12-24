@@ -35,12 +35,24 @@ logger = logging.getLogger(__name__)
 
 
 def _create_or_update_builder(wp10db, data, builder_id=None):
-    list_name = data["name"]
-    project = data["project"]
-    model = data["model"]
-    params = data["params"]
+    if not isinstance(data, dict):
+        return "Missing list_name or project or model or params", 400
 
-    if not list_name or not project or not model or not params:
+    list_name = data.get("name")
+    project = data.get("project")
+    model = data.get("model")
+    params = data.get("params")
+
+    if (
+        not list_name
+        or not isinstance(list_name, str)
+        or not project
+        or not isinstance(project, str)
+        or not model
+        or not isinstance(model, str)
+        or not isinstance(params, dict)
+        or not params
+    ):
         return "Missing list_name or project or model or params", 400
 
     try:
@@ -101,7 +113,7 @@ def _create_or_update_builder(wp10db, data, builder_id=None):
 @authenticate
 def create_builder():
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data)
 
 
@@ -109,7 +121,7 @@ def create_builder():
 @authenticate
 def update_builder(builder_id):
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data, builder_id)
 
 
