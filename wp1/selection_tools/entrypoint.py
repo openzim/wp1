@@ -157,9 +157,11 @@ def fetch_langlinks_from_db(
             if not rows:
                 break
             for row in rows:
+                # MediaWiki cuts ll_title off at 255 bytes, which can be in the
+                # middle of a character.
+                decoded = decode_row(row, errors="replace")
                 # Replace spaces with underscores
-                columns = (col.replace(" ", "_") for col in decode_row(row))
-                yield LangLink(*columns)
+                yield LangLink(*(col.replace(" ", "_") for col in decoded))
 
 
 def fetch_redirects_from_db(
