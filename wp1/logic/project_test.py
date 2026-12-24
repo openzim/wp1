@@ -1417,6 +1417,15 @@ class UpdateProjectRecordTest(BaseWpOneDbTest):
         self.assertEqual(b"Test", saved.p_shortname)
         self.assertEqual(b"Nothing", saved.p_parent)
 
+    def test_long_parent_saved(self):
+        parent = "P" * 255
+        logic_project.update_project_record(
+            self.wp10db, self.project, {**self.metadata, "parent": parent}
+        )
+
+        saved = logic_project.get_project_by_name(self.wp10db, b"Test")
+        self.assertEqual(parent.encode("utf-8"), saved.p_parent)
+
     def test_upload_timestamp_saved(self):
         saved = logic_project.get_project_by_name(self.wp10db, b"Test")
         self.assertEqual(b"00000000000000", saved.p_upload_timestamp)
