@@ -25,6 +25,7 @@ class Builder(AbstractBuilder):
 
     MAX_LIST_SIZE = 1024 * 1024 * 10  # 10 MB
     MAX_LIST_DESC = "10 MB"
+    _FORBIDDEN_CHARS = ("#", "<", ">", "[", "]", "{", "}", "|")
 
     def build(self, content_type: str, **params: Any) -> bytes:
         if content_type != "text/tab-separated-values":
@@ -38,53 +39,61 @@ class Builder(AbstractBuilder):
 
         return "\n".join(valid).encode("utf-8")
 
-    def validate(
-        self, **params: Any
-    ) -> tuple[list[str] | str, list[str] | str, list[str]]:
-        raw_list = params.get("list")
+    def _check_list_param(self, raw_list: Any) -> str | None:
         if not raw_list:
-            return ([], [], ["Empty List"])
+            return "Empty List"
         if not isinstance(raw_list, list) or not all(
             isinstance(item, str) for item in raw_list
         ):
-            return ([], [], ["List parameter must be a list of strings"])
+            return "List parameter must be a list of strings"
         if len(("").join(raw_list)) > self.MAX_LIST_SIZE:
-            return ([], [], ["The list was longer than %s" % self.MAX_LIST_DESC])
+            return "The list was longer than %s" % self.MAX_LIST_DESC
+        return None
 
+    def _project_prefixes(self, params: dict[str, Any]) -> tuple[str, str]:
         project_domain = params.get("project")
         if not isinstance(project_domain, str) or not project_domain:
             project_domain = "en.wikipedia.org"
-        wiki_prefix = f"https://{project_domain}/wiki/"
-        index_prefix = f"https://{project_domain}/w/index.php?title="
+        return (
+            f"https://{project_domain}/wiki/",
+            f"https://{project_domain}/w/index.php?title=",
+        )
 
+    def _validate_item(
+        self, decoded_item: str, wiki_prefix: str, index_prefix: str
+    ) -> tuple[str, list[str], bool]:
+        article_name = decoded_item.removeprefix(wiki_prefix).removeprefix(index_prefix)
+        item_forbidden = [ch for ch in self._FORBIDDEN_CHARS if ch in decoded_item]
+        is_too_long = len(article_name.encode("utf-8")) > 256
+        return (article_name, item_forbidden, is_too_long)
+
+    def validate(
+        self, **params: Any
+    ) -> tuple[list[str] | str, list[str] | str, list[str]]:
+        list_error = self._check_list_param(params.get("list"))
+        if list_error:
+            return ([], [], [list_error])
+
+        wiki_prefix, index_prefix = self._project_prefixes(params)
         invalid_article_names = []
         valid_article_names = []
         forbidden_chars = []
         errors = []
-        for item in raw_list:
-            is_valid = True
-            item = item.strip().replace(" ", "_")
+        for item in params["list"]:
+            normalized = item.strip().replace(" ", "_")
             # Ignore lines that are only whitespace or that start with a comment
-            if item == "" or item.startswith("#"):
+            if normalized == "" or normalized.startswith("#"):
                 continue
-            decoded_item = urllib.parse.unquote(item)
-            article_name = decoded_item.removeprefix(wiki_prefix).removeprefix(
-                index_prefix
+            decoded_item = urllib.parse.unquote(normalized)
+            article_name, item_forbidden, is_too_long = self._validate_item(
+                decoded_item, wiki_prefix, index_prefix
             )
-            len_item = len(article_name.encode("utf-8"))
-            char_set = ["#", "<", ">", "[", "]", "{", "}", "|"]
-            for forbidden_character in char_set:
-                if forbidden_character in decoded_item:
-                    forbidden_chars.append(forbidden_character)
-                    if is_valid:
-                        invalid_article_names.append(decoded_item)
-                        is_valid = False
-            if len_item > 256:
-                errors.append("The list contained an item longer than 256 bytes")
-                if is_valid:
-                    invalid_article_names.append(decoded_item)
-                    is_valid = False
-            if is_valid:
+            if item_forbidden or is_too_long:
+                forbidden_chars.extend(item_forbidden)
+                invalid_article_names.append(decoded_item)
+                if is_too_long:
+                    errors.append("The list contained an item longer than 256 bytes")
+            else:
                 valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(
