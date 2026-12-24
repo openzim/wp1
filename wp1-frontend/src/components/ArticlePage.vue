@@ -152,7 +152,8 @@ export default {
       });
     },
     onUpdatePage: function (page) {
-      if (this.$route.query.page === page.toString()) {
+      const nextPage = String(page) === '1' ? undefined : page.toString();
+      if ((this.$route.query.page || undefined) === nextPage) {
         return;
       }
       this.$router.push({
@@ -160,7 +161,7 @@ export default {
         query: {
           quality: this.$route.query.quality,
           importance: this.$route.query.importance,
-          page: page.toString(),
+          page: nextPage,
           numRows: this.$route.query.numRows,
           articlePattern: this.$route.query.articlePattern,
         },

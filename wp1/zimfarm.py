@@ -21,6 +21,7 @@ from wp1.exceptions import (
     InvalidZimTitleError,
     ObjectNotFoundError,
     ZimFarmError,
+    ZimFarmSelectionNotReadyError,
     ZimFarmTooManyArticlesError,
 )
 from wp1.logic import util
@@ -261,7 +262,9 @@ def task_page_url(task_id):
 def get_webhook_url():
     settings = get_settings()
     token = settings.ZIMFARM_HOOK_TOKEN
-    if token is None:
+    if not token:
+        # The webhook endpoint rejects every request when no token is
+        # configured, so don't register a webhook that can never succeed.
         return None
 
     base_url = settings.CLIENT_BACKEND_URL
@@ -534,6 +537,29 @@ def find_existing_schedule_in_db(wp10db, builder_b_id):
             return schedule
 
 
+def _get_selection_for_zim(wp10db, builder):
+    selection = logic_builder.latest_selection_for(
+        wp10db, builder.b_id, "text/tab-separated-values"
+    )
+    if (
+        selection is None
+        or util.as_text(selection.s_status) != "OK"
+        or not selection.s_object_key
+        or selection.s_article_count == 0
+    ):
+        raise ZimFarmSelectionNotReadyError("Selection is not ready for ZIM generation")
+    article_count = selection.s_article_count
+    if article_count is None or article_count > MAX_ZIMFARM_ARTICLE_COUNT:
+        raise ZimFarmTooManyArticlesError(
+            "Cannot create ZIM file for selection with %s articles, max is %s"
+            % (
+                article_count if article_count is not None else "UNKNOWN number of",
+                MAX_ZIMFARM_ARTICLE_COUNT,
+            )
+        )
+    return selection
+
+
 def create_or_update_zimfarm_schedule(
     redis, wp10db, builder, title, description, long_description, flavour
 ):
@@ -546,18 +572,7 @@ def create_or_update_zimfarm_schedule(
     _validate_zim_metadata(title, description, long_description)
     validate_flavour(flavour)
 
-    selection = logic_builder.latest_selection_for(
-        wp10db, builder.b_id, "text/tab-separated-values"
-    )
-    article_count = selection.s_article_count
-    if article_count is None or article_count > MAX_ZIMFARM_ARTICLE_COUNT:
-        raise ZimFarmTooManyArticlesError(
-            "Cannot create ZIM file for selection with %s articles, max is %s"
-            % (
-                article_count if article_count is not None else "UNKNOWN number of",
-                MAX_ZIMFARM_ARTICLE_COUNT,
-            )
-        )
+    selection = _get_selection_for_zim(wp10db, builder)
 
     base_url = get_zimfarm_url()
 
@@ -669,18 +684,7 @@ def request_zimfarm_task(redis, wp10db, builder):
     if builder is None:
         raise ObjectNotFoundError("Cannot schedule for None builder")
 
-    selection = logic_builder.latest_selection_for(
-        wp10db, builder.b_id, "text/tab-separated-values"
-    )
-    article_count = selection.s_article_count
-    if article_count is None or article_count > MAX_ZIMFARM_ARTICLE_COUNT:
-        raise ZimFarmTooManyArticlesError(
-            "Cannot create ZIM file for selection with %s articles, max is %s"
-            % (
-                article_count if article_count is not None else "UNKNOWN number of",
-                MAX_ZIMFARM_ARTICLE_COUNT,
-            )
-        )
+    _get_selection_for_zim(wp10db, builder)
 
     base_url = get_zimfarm_url()
 

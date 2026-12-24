@@ -964,11 +964,11 @@ paths:
         '204':
           description: 'The status was recorded.'
         '400':
-          description: 'The request body did not contain a task id.'
+          description: 'The request body was not a JSON object or did not contain a task id.'
         '403':
-          description: 'The token query parameter did not match the configured Zimfarm hook token.'
+          description: 'The token query parameter was missing or did not match the configured Zimfarm hook token. Every request is rejected when no hook token is configured.'
         '500':
-          description: 'No ZIM schedule could be found for the given task id.'
+          description: 'An uploaded ZIM was reported but no ZIM task or ZIM schedule could be found for the given task id.'
       parameters:
         - name: token
           in: query

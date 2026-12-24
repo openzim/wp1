@@ -358,6 +358,36 @@ class GetProjectRatingByTypeTest(BaseWpOneDbTest):
             self.assertEqual(b"Project 0", r[0].r_project)
             self.assertEqual(b"Project 1", r[1].r_project)
 
+    def test_with_project_b_right_quality_assessed_class(self):
+        self._add_ratings()
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES (%s, 0, 'Only_B_Unassessed', 0, %s, "
+                " '20191225T00:00:00', 'Low-Class', '20191226T00:00:00')",
+                [
+                    ("Project 0", "FA-Class"),
+                    ("Project 1", "Unassessed-Class"),
+                ],
+            )
+        self.wp10db.commit()
+
+        for quality_b in (b"Assessed-Class", "Assessed-Class"):
+            with self.subTest(quality_b=quality_b):
+                ratings = logic_rating.get_project_rating_by_type(
+                    self.wp10db,
+                    b"Project 0",
+                    project_b_name=b"Project 1",
+                    quality_b=quality_b,
+                    limit=500,
+                )
+                self.assertEqual(150, len(ratings))
+                for r in ratings:
+                    self.assertNotEqual(b"Only_B_Unassessed", r[0].r_article)
+                    self.assertNotEqual(b"Unassessed-Class", r[1].r_quality)
+
     def test_with_project_b_quality(self):
         self._add_ratings()
         ratings = logic_rating.get_project_rating_by_type(
@@ -644,6 +674,44 @@ class GetRandomArticleTest(BaseWpOneDbTest):
         self.assertEqual(b"Project 0", first_article.r_project)
         self.assertEqual(b"B-Class", first_article.r_quality)
         self.assertEqual(b"Low-Class", first_article.r_importance)
+
+    def test_assessed_quality(self):
+        self._add_ratings()
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES ('Project 0', 0, 'Unassessed_Article', 0, "
+                " 'Unassessed-Class', '20191225T00:00:00', 'Low-Class', "
+                " '20191226T00:00:00')"
+            )
+        self.wp10db.commit()
+
+        for _ in range(20):
+            article = logic_rating.get_random_article(
+                self.wp10db, b"Project 0", quality=b"Assessed-Class"
+            )
+            self.assertIsNotNone(article)
+            self.assertEqual(b"Project 0", article.r_project)
+            self.assertNotEqual(b"Unassessed-Class", article.r_quality)
+
+    def test_assessed_quality_only_unassessed(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES ('Project 0', 0, 'Unassessed_Article', 0, "
+                " 'Unassessed-Class', '20191225T00:00:00', 'Low-Class', "
+                " '20191226T00:00:00')"
+            )
+        self.wp10db.commit()
+
+        article = logic_rating.get_random_article(
+            self.wp10db, b"Project 0", quality=b"Assessed-Class"
+        )
+        self.assertIsNone(article)
 
     def test_no_results(self):
         self._add_ratings()

@@ -310,3 +310,20 @@ class AbstractBuilderTest(BaseWpOneDbTest):
         actual = get_first_selection(self.wp10db)
 
         self.assertEqual(3, actual.s_article_count)
+
+    def test_materialize_empty_build_fails(self):
+        self.builder.b_params = '{"list":[]}'
+        self.test_builder.materialize(
+            self.s3, self.wp10db, self.builder, "text/tab-separated-values", 1
+        )
+
+        actual = get_first_selection(self.wp10db)
+
+        self.assertEqual(b"FAILED", actual.s_status)
+        self.assertIsNone(actual.s_article_count)
+        self.assertIsNone(actual.s_object_key)
+        self.assertEqual(
+            {"error_messages": ["Selection produced no articles"]},
+            json.loads(actual.s_error_messages),
+        )
+        self.s3.upload_fileobj.assert_not_called()

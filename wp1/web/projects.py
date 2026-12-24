@@ -147,11 +147,13 @@ def _project_b_args(wp10db):
     project_b_name_bytes = project_b_name.encode("utf-8")
     if logic_project.get_project_by_name(wp10db, project_b_name_bytes) is None:
         flask.abort(404, "Project with name %s not found" % project_b_name)
+    quality_b = flask.request.args.get("qualityB")
+    importance_b = flask.request.args.get("importanceB")
     return (
         project_b_name,
         project_b_name_bytes,
-        flask.request.args.get("qualityB"),
-        flask.request.args.get("importanceB"),
+        quality_b.encode("utf-8") if quality_b else None,
+        importance_b.encode("utf-8") if importance_b else None,
     )
 
 

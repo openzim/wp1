@@ -135,76 +135,59 @@ export default {
         this.reset();
       }
     },
+    projectA: function () {
+      this.syncProjectsInRoute();
+    },
+    projectB: function () {
+      this.syncProjectsInRoute();
+    },
     projectAQuality: function (quality) {
-      if (this.showCompareButton) {
-        return;
-      }
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality,
-          importance: this.$route.query.importance,
-          qualityB: this.$route.query.qualityB,
-          importanceB: this.$route.query.importanceB,
-          page: this.$route.query.page,
-          numRows: this.$route.query.numRows,
-          articlePattern: this.$route.query.articlePattern,
-        },
-      });
+      this.onRatingFilterChange('quality', quality);
     },
     projectAImportance: function (importance) {
-      if (this.showCompareButton) {
-        return;
-      }
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality: this.$route.query.quality,
-          importance,
-          qualityB: this.$route.query.qualityB,
-          importanceB: this.$route.query.importanceB,
-          page: this.$route.query.page,
-          numRows: this.$route.query.numRows,
-          articlePattern: this.$route.query.articlePattern,
-        },
-      });
+      this.onRatingFilterChange('importance', importance);
     },
     projectBQuality: function (qualityB) {
-      if (this.showCompareButton) {
-        return;
-      }
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality: this.$route.query.quality,
-          importance: this.$route.query.importance,
-          qualityB,
-          importanceB: this.$route.query.importanceB,
-          page: this.$route.query.page,
-          numRows: this.$route.query.numRows,
-          articlePattern: this.$route.query.articlePattern,
-        },
-      });
+      this.onRatingFilterChange('qualityB', qualityB);
     },
     projectBImportance: function (importanceB) {
-      if (this.showCompareButton) {
-        return;
-      }
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality: this.$route.query.quality,
-          importance: this.$route.query.importance,
-          qualityB: this.$route.query.qualityB,
-          importanceB,
-          page: this.$route.query.page,
-          numRows: this.$route.query.numRows,
-          articlePattern: this.$route.query.articlePattern,
-        },
-      });
+      this.onRatingFilterChange('importanceB', importanceB);
     },
   },
   methods: {
+    navigateCompare: function (queryOverrides = {}) {
+      if (this.showCompareButton || !this.projectsSelected) {
+        return;
+      }
+      this.$router.push({
+        path: this.comparePath,
+        query: {
+          quality: this.$route.query.quality,
+          importance: this.$route.query.importance,
+          qualityB: this.$route.query.qualityB,
+          importanceB: this.$route.query.importanceB,
+          page: this.$route.query.page,
+          numRows: this.$route.query.numRows,
+          articlePattern: this.$route.query.articlePattern,
+          ...queryOverrides,
+        },
+      });
+    },
+    onRatingFilterChange: function (key, value) {
+      if ((value || undefined) === (this.$route.query[key] || undefined)) {
+        return;
+      }
+      this.navigateCompare({ [key]: value || undefined, page: undefined });
+    },
+    syncProjectsInRoute: function () {
+      if (
+        this.projectA === this.$route.params.projectNameA &&
+        this.projectB === this.$route.params.projectNameB
+      ) {
+        return;
+      }
+      this.navigateCompare({ page: undefined });
+    },
     onCompareClick: async function () {
       this.compareClicked = true;
       this.$router.push({
@@ -228,32 +211,15 @@ export default {
     // The compare-mode filter bar commits the name filter and pagination in
     // one push (there are no shared rating filters in compare mode).
     onUpdateFilters: function (selection) {
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality: this.$route.query.quality,
-          importance: this.$route.query.importance,
-          qualityB: this.$route.query.qualityB,
-          importanceB: this.$route.query.importanceB,
-          page: String(selection.page) === '1' ? undefined : selection.page,
-          numRows:
-            String(selection.rows) === '100' ? undefined : selection.rows,
-          articlePattern: selection.articlePattern || undefined,
-        },
+      this.navigateCompare({
+        page: String(selection.page) === '1' ? undefined : selection.page,
+        numRows: String(selection.rows) === '100' ? undefined : selection.rows,
+        articlePattern: selection.articlePattern || undefined,
       });
     },
     onUpdatePage: function (page) {
-      this.$router.push({
-        path: this.comparePath,
-        query: {
-          quality: this.$route.query.quality,
-          importance: this.$route.query.importance,
-          qualityB: this.$route.query.qualityB,
-          importanceB: this.$route.query.importanceB,
-          page: page.toString(),
-          numRows: this.$route.query.numRows,
-          articlePattern: this.$route.query.articlePattern,
-        },
+      this.navigateCompare({
+        page: String(page) === '1' ? undefined : page.toString(),
       });
     },
     reset: function () {

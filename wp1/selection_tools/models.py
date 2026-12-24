@@ -2,15 +2,18 @@ from collections.abc import Mapping
 from typing import Any, NamedTuple
 
 
-def decode_row(row: tuple | Mapping) -> tuple:
-    """Decode bytes columns in a database row into strings."""
+def decode_row(row: tuple | Mapping, errors: str = "strict") -> tuple:
+    """Decode bytes columns in a database row into strings.
+
+    errors is what to do with invalid UTF-8, as in bytes.decode().
+    """
     values = row.values() if isinstance(row, Mapping) else row
-    return tuple(_decode(value) for value in values)
+    return tuple(_decode(value, errors) for value in values)
 
 
-def _decode(value: Any) -> Any:
+def _decode(value: Any, errors: str) -> Any:
     if isinstance(value, (bytes, bytearray)):
-        return bytes(value).decode("utf-8")
+        return bytes(value).decode("utf-8", errors)
     return value
 
 

@@ -107,6 +107,10 @@ class InvalidZimFlavourError(ZimFarmError):
     pass
 
 
+class ZimFarmSelectionNotReadyError(ZimFarmError):
+    pass
+
+
 class ZimFarmTooManyArticlesError(ZimFarmError):
 
     def user_message(self):
@@ -127,3 +131,7 @@ class BuilderDeleteConfirmationError(Wp1Error):
 
 class Wp1ScoreProcessingError(Wp1Error):
     pass
+
+
+class Wp1PageviewsNotPublishedError(Wp1ScoreProcessingError):
+    """The month's pageview dump is not on dumps.wikimedia.org yet."""

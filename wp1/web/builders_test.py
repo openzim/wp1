@@ -839,6 +839,57 @@ class BuildersTest(BaseWebTestcase):
         self.assertEqual(b"1234-a", data["z_task_id"])
         self.assertEqual(b"REQUESTED", data["z_status"])
 
+    @patch("wp1.zimfarm._zimfarm_request")
+    def test_create_zim_file_before_selection_is_ready(self, mock_request):
+        builder_id = self._insert_builder()
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            response = client.post(
+                f"/v1/builders/{builder_id}/zim",
+                json={"title": "Test title", "description": "Test description"},
+            )
+
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            {"error_messages": ["Selection is not ready for ZIM generation"]},
+            response.get_json(),
+        )
+        mock_request.assert_not_called()
+
+    @patch("wp1.zimfarm._zimfarm_request")
+    def test_create_zim_file_for_unavailable_selection(self, mock_request):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self.app = create_app()
+        for status, object_key, count in (
+            ("FAILED", None, None),
+            ("CAN_RETRY", None, None),
+            ("OK", None, 1),
+            ("OK", "empty.tsv", 0),
+        ):
+            with self.subTest(status=status, object_key=object_key, count=count):
+                with self.wp10db.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE selections SET s_status = %s, s_object_key = %s, s_article_count = %s WHERE s_id = 3",
+                        (status, object_key, count),
+                    )
+                self.wp10db.commit()
+                with self.override_db(self.app), self.app.test_client() as client:
+                    with client.session_transaction() as sess:
+                        sess["user"] = self.USER
+                    response = client.post(
+                        f"/v1/builders/{builder_id}/zim",
+                        json={"title": "Test title", "description": "Test description"},
+                    )
+                self.assertEqual(400, response.status_code)
+                self.assertEqual(
+                    {"error_messages": ["Selection is not ready for ZIM generation"]},
+                    response.get_json(),
+                )
+        mock_request.assert_not_called()
+
     @patch("wp1.zimfarm.request_zimfarm_task")
     @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
     def test_create_zim_file_for_builder_with_flavour(
@@ -1144,15 +1195,22 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("204 NO CONTENT", rv.status)
 
+    @patch("wp1.logic.zim_schedules.send_zim_email_confirmation")
     @patch("wp1.zimfarm.request_zimfarm_task")
     @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
     def test_create_zim_file_for_builder_scheduled_repetitions_extra_fields(
-        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
+        self,
+        patched_create_zimfarm_schedule,
+        patched_request_zimfarm_task,
+        patched_send_confirmation,
     ):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
+        # Seed without remaining generations so the assertion below proves the
+        # value from the request was persisted.
         self._insert_zim_schedule(
             builder_id=b"1a-2b-3c-4d",
+            remaining_generations=None,
         )
 
         patched_request_zimfarm_task.return_value = "1234-a"
@@ -1183,6 +1241,19 @@ class BuildersTest(BaseWebTestcase):
                 },
             )
             self.assertEqual("204 NO CONTENT", rv.status)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_interval, s_remaining_generations, s_email "
+                "FROM zim_schedules WHERE s_id = %s",
+                (b"schedule_123",),
+            )
+            row = cursor.fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(6, row["s_interval"])
+        self.assertEqual(3, row["s_remaining_generations"])
+        self.assertEqual(b"test@example.com", row["s_email"])
+        patched_send_confirmation.assert_called_once()
 
     @patch("wp1.zimfarm.request_zimfarm_task")
     def test_create_zim_file_for_builder_scheduled_repetitions_missing_fields(
@@ -1267,47 +1338,6 @@ class BuildersTest(BaseWebTestcase):
                 },
             )
             # Expecting a 204 NO CONTENT response since the empty dict is treated as None
-            self.assertEqual("204 NO CONTENT", rv.status)
-
-    @patch("wp1.zimfarm.request_zimfarm_task")
-    @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
-    def test_create_zim_file_for_builder_scheduled_repetitions_extra_fields(
-        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
-    ):
-        builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
-        self._insert_zim_schedule(
-            schedule_id=b"schedule_123",
-            builder_id=builder_id.encode("utf-8"),
-            rq_job_id=b"task-id-1234",
-            last_updated_at="20221225000102",
-        )
-        patched_request_zimfarm_task.return_value = "1234-a"
-        patched_create_zimfarm_schedule.return_value = ZimSchedule(
-            s_id=b"schedule_123",
-            s_builder_id=b"1a-2b-3c-4d",
-            s_rq_job_id=b"rq_job_id_123",
-            s_last_updated_at=b"20240101000000",
-            s_email_confirmation_token=None,
-        )
-
-        self.app = create_app()
-        with self.override_db(self.app), self.app.test_client() as client:
-            with client.session_transaction() as sess:
-                sess["user"] = self.USER
-            rv = client.post(
-                "/v1/builders/%s/zim" % builder_id,
-                json={
-                    "title": "Test title",
-                    "description": "Test description",
-                    "scheduled_repetitions": {
-                        "repetition_period_in_months": 6,
-                        "number_of_repetitions": 3,
-                        "email": "test@example.com",
-                        "extra_field": "should be ignored",
-                    },
-                },
-            )
             self.assertEqual("204 NO CONTENT", rv.status)
 
     @patch(
@@ -1545,6 +1575,34 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("403 FORBIDDEN", rv.status)
 
+    def test_update_zimfarm_status_missing_and_non_ascii_token(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for url in (
+                "/v1/builders/zim/status",
+                "/v1/builders/zim/status?token=",
+                "/v1/builders/zim/status?token=%C3%A9",
+            ):
+                with self.subTest(url=url):
+                    rv = client.post(url, json={"id": "task-id-1234", "foo": "bar"})
+                    self.assertEqual("403 FORBIDDEN", rv.status)
+
+    def test_update_zimfarm_status_rejects_when_hook_token_unconfigured(self):
+        for configured_token in (None, ""):
+            with override_settings(ZIMFARM_HOOK_TOKEN=configured_token):
+                self.app = create_app()
+                with self.override_db(self.app), self.app.test_client() as client:
+                    for url in (
+                        "/v1/builders/zim/status",
+                        "/v1/builders/zim/status?token=",
+                        "/v1/builders/zim/status?token=anything",
+                    ):
+                        with self.subTest(configured_token=configured_token, url=url):
+                            rv = client.post(
+                                url, json={"id": "task-id-1234", "foo": "bar"}
+                            )
+                            self.assertEqual("403 FORBIDDEN", rv.status)
+
     def test_update_zimfarm_status_invalid_payload(self):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
@@ -1559,6 +1617,21 @@ class BuildersTest(BaseWebTestcase):
             )
             self.assertEqual("400 BAD REQUEST", rv.status)
 
+    def test_update_zimfarm_status_non_object_payload(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for kwargs in (
+                {"json": ["task-id-1234"]},
+                {"json": "task-id-1234"},
+                {"data": "not json", "content_type": "application/json"},
+                {"data": "id=task-id-1234", "content_type": "text/plain"},
+            ):
+                with self.subTest(kwargs=kwargs):
+                    rv = client.post(
+                        "/v1/builders/zim/status?token=hook-token-abc", **kwargs
+                    )
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+
     def test_update_zimfarm_status_not_found_task_id(self):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id)
@@ -1572,6 +1645,47 @@ class BuildersTest(BaseWebTestcase):
                 json={"id": "task-id-not-found", "foo": "bar"},
             )
             self.assertEqual("204 NO CONTENT", rv.status)
+
+    def test_update_zimfarm_status_unknown_task_id_uploaded_zim(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={
+                    "id": "task-id-not-found",
+                    "status": "succeeded",
+                    "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                },
+            )
+            self.assertEqual(500, rv.status_code)
+            self.assertIn(b"ZIM not found for task_id task-id-not-found", rv.data)
+
+    def test_update_zimfarm_status_task_without_schedule_id_uploaded_zim(self):
+        builder_id = self._insert_builder()
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO selections
+                   (s_id, s_builder_id, s_content_type, s_updated_at, s_version, s_object_key)
+                 VALUES (1, %s, 'text/tab-separated-values', '20201225105544', 1, 'object_key')""",
+                (builder_id,),
+            )
+            cursor.execute("""INSERT INTO zim_tasks
+                   (z_id, z_selection_id, z_task_id, z_status, z_zim_schedule_id)
+                 VALUES (1, 1, 'task-id-no-schedule', 'REQUESTED', NULL)""")
+        self.wp10db.commit()
+
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={
+                    "id": "task-id-no-schedule",
+                    "status": "succeeded",
+                    "files": {"zimfile.1234.zim": {"status": "uploaded"}},
+                },
+            )
+            self.assertEqual(500, rv.status_code)
+            self.assertIn(b"ZIM not found for task_id task-id-no-schedule", rv.data)
 
     @patch(
         "wp1.logic.selection.utcnow",

@@ -14,6 +14,7 @@ from wp1.exceptions import (
     InvalidZimTitleError,
     ObjectNotFoundError,
     ZimFarmError,
+    ZimFarmSelectionNotReadyError,
     ZimFarmTooManyArticlesError,
 )
 from wp1.models.wp10.builder import Builder
@@ -239,6 +240,17 @@ class ZimFarmTest(BaseWpOneDbTest):
             zimfarm._get_schedule_create_params(
                 None, self.selection, "Tile", "Desc", "Long Desc"
             )
+
+    def test_get_webhook_url(self):
+        self.assertEqual(
+            "http://test.server.fake/v1/builders/zim/status?token=hook-token-abc",
+            zimfarm.get_webhook_url(),
+        )
+
+    def test_get_webhook_url_without_hook_token(self):
+        for token in (None, ""):
+            with self.subTest(token=token), override_settings(ZIMFARM_HOOK_TOKEN=token):
+                self.assertIsNone(zimfarm.get_webhook_url())
 
     def test_task_page_url_without_ui_url(self):
         self.assertEqual(
@@ -1183,7 +1195,7 @@ class ZimFarmTest(BaseWpOneDbTest):
         redis = MagicMock()
         mock_token_provider.get_access_token.return_value = "test-token"
 
-        mock_selection = MagicMock()
+        mock_selection = MagicMock(s_status=b"OK", s_object_key=b"selection.tsv")
         mock_selection.s_article_count = 60000  # Above MAX_ZIMFARM_ARTICLE_COUNT
         mock_latest_selection.return_value = mock_selection
 
@@ -1206,7 +1218,7 @@ class ZimFarmTest(BaseWpOneDbTest):
         redis = MagicMock()
         mock_token_provider.get_access_token.return_value = "test-token"
 
-        mock_selection = MagicMock()
+        mock_selection = MagicMock(s_status=b"OK", s_object_key=b"selection.tsv")
         mock_selection.s_article_count = None
         mock_latest_selection.return_value = mock_selection
 
@@ -1245,6 +1257,15 @@ class ZimFarmTest(BaseWpOneDbTest):
             None,
         )
         mock_requests.post.assert_called_once()
+
+    @patch("wp1.logic.builder.latest_selection_for", return_value=None)
+    @patch("wp1.zimfarm._zimfarm_request")
+    def test_request_zimfarm_task_before_selection_is_ready(
+        self, mock_request, mock_selection
+    ):
+        with self.assertRaises(ZimFarmSelectionNotReadyError):
+            zimfarm.request_zimfarm_task(MagicMock(), self.wp10db, self.builder)
+        mock_request.assert_not_called()
 
     @patch("wp1.zimfarm.token_provider")
     def test_request_zimfarm_task_missing_token(self, mock_token_provider):

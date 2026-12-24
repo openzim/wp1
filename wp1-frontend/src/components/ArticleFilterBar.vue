@@ -198,12 +198,23 @@ export default {
       if (this.errorRows || this.errorPage) {
         return;
       }
+      const query = this.$route.query;
+      const ratingChanged =
+        !this.hideRatingSelect &&
+        (this.quality !== (query.quality || '') ||
+          this.importance !== (query.importance || ''));
+      const filtersChanged =
+        ratingChanged ||
+        this.pattern !== (query.articlePattern || '') ||
+        Number(this.rows) !== Number(query.numRows || 100);
+      const pageChanged = String(this.page) !== String(query.page || 1);
+      const page = filtersChanged && !pageChanged ? '1' : this.page;
       this.$emit('update-filters', {
         quality: this.quality,
         importance: this.importance,
         articlePattern: this.pattern,
         rows: this.rows,
-        page: this.page,
+        page,
       });
     },
     onRandomClick: async function () {

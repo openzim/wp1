@@ -177,9 +177,19 @@ of text than an actual article name.",
 
     def test_validate_empty_items(self):
         simple_test_builder = SimpleBuilder()
-        params = {"list": []}
-        actual = simple_test_builder.validate(**params)
-        self.assertEqual(([], [], ["Empty List"]), actual)
+        for items in ([], ["   "], ["# Heading"], ["# Heading", "   "]):
+            with self.subTest(items=items):
+                actual = simple_test_builder.validate(list=items)
+                self.assertEqual(([], [], ["Empty List"]), actual)
+
+    def test_materialize_disallows_comment_only_list(self):
+        self.builder.b_params = '{"list":["# Heading","   "]}'
+        SimpleBuilder().materialize(
+            self.s3, self.wp10db, self.builder, "text/tab-separated-values", 1
+        )
+        actual = get_first_selection(self.wp10db)
+        self.assertEqual(b"CAN_RETRY", actual.s_status)
+        self.s3.upload_fileobj.assert_not_called()
 
     def test_validate_whitespace_lines_ignored(self):
         simple_builder_test = SimpleBuilder()

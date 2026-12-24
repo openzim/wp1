@@ -31,7 +31,7 @@
             >
             <span
               aria-hidden="true"
-              class="flex h-6 w-6 items-center justify-center rounded-full border border-border bg-[#e9edf6] text-[11px] font-medium text-ink-2"
+              class="flex h-6 w-6 items-center justify-center rounded-full border border-border bg-accent-tint-2 text-[11px] font-medium text-ink-2"
               >{{ username.charAt(0).toUpperCase() }}</span
             >
             <span
@@ -184,7 +184,7 @@ export default {
     $route: function () {
       this.loginInitiateUrl =
         `${import.meta.env.VITE_API_URL}/oauth/initiate?next=` +
-        this.$route.path.toString().substr(1);
+        encodeURIComponent(this.$route.fullPath.substr(1));
     },
   },
   created: function () {
@@ -201,6 +201,8 @@ export default {
 html,
 body {
   height: 100%;
+  background-color: var(--color-page);
+  color: var(--color-ink);
 }
 
 #app {

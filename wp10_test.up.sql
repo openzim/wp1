@@ -34,7 +34,7 @@ CREATE TABLE `projects` (
   `p_project` varbinary(63) NOT NULL,
   `p_timestamp` binary(14) NOT NULL,
   `p_wikipage` varbinary(255) DEFAULT NULL,
-  `p_parent` varbinary(63) DEFAULT NULL,
+  `p_parent` varbinary(255) DEFAULT NULL,
   `p_shortname` varbinary(255) DEFAULT NULL,
   `p_count` int(10) unsigned DEFAULT '0',
   `p_qcount` int(10) unsigned DEFAULT '0',
