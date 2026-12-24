@@ -115,6 +115,93 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         self.assertEqual("Foo\nBår".encode("utf-8"), actual)
 
     @patch("wp1.selection.models.sparql.requests")
+    def test_build_optional_url_missing_from_first_result(self, mock_requests):
+        query = """
+            SELECT ?item ?url WHERE {
+                VALUES ?item { wd:Q1 wd:Q2 }
+                OPTIONAL {
+                    ?url schema:about ?item ;
+                        schema:isPartOf <https://en.wikipedia.org/> .
+                }
+            }
+        """
+        response = MagicMock()
+        response.json.return_value = {
+            "results": {
+                "bindings": [
+                    {"item": {"value": "http://www.wikidata.org/entity/Q1"}},
+                    {
+                        "item": {"value": "http://www.wikidata.org/entity/Q2"},
+                        "url": {"value": "https://en.wikipedia.org/wiki/Foo"},
+                    },
+                ]
+            }
+        }
+        mock_requests.post.return_value = response
+
+        actual = self.builder.build(
+            "text/tab-separated-values", project="en.wikipedia.org", query=query
+        )
+
+        self.assertEqual(b"Foo", actual)
+
+    @patch("wp1.selection.models.sparql.requests")
+    def test_build_ignores_literals_mentioning_project(self, mock_requests):
+        query = """
+            SELECT ?url ?note WHERE {
+                ?url schema:about ?item ;
+                    schema:isPartOf <https://en.wikipedia.org/> .
+                OPTIONAL { ?item rdfs:label ?note }
+            }
+        """
+        response = MagicMock()
+        response.json.return_value = {
+            "results": {
+                "bindings": [
+                    {
+                        "url": {"value": "https://en.wikipedia.org/wiki/Foo"},
+                        "note": {"value": "plain"},
+                    },
+                    {
+                        "url": {"value": "https://en.wikipedia.org/wiki/Bar"},
+                        "note": {"value": "see https://en.wikipedia.org/wiki/Bar"},
+                    },
+                ]
+            }
+        }
+        mock_requests.post.return_value = response
+
+        actual = self.builder.build(
+            "text/tab-separated-values", project="en.wikipedia.org", query=query
+        )
+
+        self.assertEqual(b"Foo\nBar", actual)
+
+    @patch("wp1.selection.models.sparql.requests")
+    def test_build_ignores_urls_from_other_wikis(self, mock_requests):
+        query = """
+            SELECT ?url WHERE {
+                ?url schema:about ?item .
+            }
+        """
+        response = MagicMock()
+        response.json.return_value = {
+            "results": {
+                "bindings": [
+                    {"url": {"value": "https://bar.wikipedia.org/wiki/Foo"}},
+                    {"url": {"value": "https://ar.wikipedia.org/wiki/Bar"}},
+                ]
+            }
+        }
+        mock_requests.post.return_value = response
+
+        actual = self.builder.build(
+            "text/tab-separated-values", project="ar.wikipedia.org", query=query
+        )
+
+        self.assertEqual(b"Bar", actual)
+
+    @patch("wp1.selection.models.sparql.requests")
     def test_build_titles_with_slashes(self, mock_requests):
         # The query service leaves the slashes of a title as they are in the
         # article URL, as in https://en.wikipedia.org/wiki/AC/DC.
