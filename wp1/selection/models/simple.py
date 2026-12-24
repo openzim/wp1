@@ -46,9 +46,8 @@ class Builder(AbstractBuilder):
                 item.removeprefix(wiki_prefix).partition("?")[0]
             )
         if item.startswith(index_prefix):
-            return urllib.parse.unquote_plus(
-                item.removeprefix(index_prefix).partition("&")[0]
-            )
+            title = item.removeprefix(index_prefix).partition("&")[0]
+            return urllib.parse.unquote_plus(title).replace(" ", "_")
         return urllib.parse.unquote(item)
 
     def validate(

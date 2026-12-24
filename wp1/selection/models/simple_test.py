@@ -267,6 +267,15 @@ of text than an actual article name.",
         actual = SimpleBuilder().validate(**params)
         self.assertEqual((["AC/DC", "Marie_Curie", "What?", "Who?"], [], []), actual)
 
+    def test_validate_index_php_title_plus_becomes_underscore(self):
+        actual = SimpleBuilder().validate(
+            list=[
+                "https://en.wikipedia.org/w/index.php?title=Marie+Curie&oldid=1",
+                "https://en.wikipedia.org/w/index.php?title=C%2B%2B&oldid=2",
+            ]
+        )
+        self.assertEqual((["Marie_Curie", "C++"], [], []), actual)
+
     def test_validate_checks_title_length_without_url_prefix(self):
         title = "a" * 240
         actual = SimpleBuilder().validate(
