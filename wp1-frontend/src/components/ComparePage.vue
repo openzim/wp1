@@ -136,16 +136,16 @@ export default {
       this.syncProjectsInRoute();
     },
     projectAQuality: function (quality) {
-      this.navigateCompare({ quality });
+      this.onRatingFilterChange('quality', quality);
     },
     projectAImportance: function (importance) {
-      this.navigateCompare({ importance });
+      this.onRatingFilterChange('importance', importance);
     },
     projectBQuality: function (qualityB) {
-      this.navigateCompare({ qualityB });
+      this.onRatingFilterChange('qualityB', qualityB);
     },
     projectBImportance: function (importanceB) {
-      this.navigateCompare({ importanceB });
+      this.onRatingFilterChange('importanceB', importanceB);
     },
   },
   methods: {
@@ -166,6 +166,12 @@ export default {
           ...queryOverrides,
         },
       });
+    },
+    onRatingFilterChange: function (key, value) {
+      if ((value || undefined) === (this.$route.query[key] || undefined)) {
+        return;
+      }
+      this.navigateCompare({ [key]: value || undefined, page: undefined });
     },
     syncProjectsInRoute: function () {
       if (
@@ -206,7 +212,9 @@ export default {
       });
     },
     onUpdatePage: function (page) {
-      this.navigateCompare({ page: page.toString() });
+      this.navigateCompare({
+        page: String(page) === '1' ? undefined : page.toString(),
+      });
     },
     reset: function () {
       this.projectA = null;
