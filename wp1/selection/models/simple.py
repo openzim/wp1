@@ -78,7 +78,8 @@ class Builder(AbstractBuilder):
                 article_name = decoded_item.replace(wiki_prefix, "").replace(
                     index_prefix, ""
                 )
-                valid_article_names.append(article_name)
+                if article_name.strip():
+                    valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(
                 "The list contained the following invalid characters: "
