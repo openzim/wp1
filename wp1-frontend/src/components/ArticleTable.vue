@@ -97,20 +97,26 @@
                 <td
                   class="whitespace-nowrap px-2 py-[6px] font-mono text-[12px] text-ink-3"
                 >
-                  <a
-                    class="!text-inherit"
-                    :href="timestampLink(row.article, row.importance_updated)"
-                    >{{ formatTimestamp(row.importance_updated) }}</a
-                  >
-                  <span class="text-ink-4"
-                    >(<a
+                  <template v-if="row.importance_updated">
+                    <a
                       class="!text-inherit"
-                      :href="
-                        timestampLink(row.article_talk, row.importance_updated)
-                      "
-                      >t</a
-                    >)</span
-                  >
+                      :href="timestampLink(row.article, row.importance_updated)"
+                      >{{ formatTimestamp(row.importance_updated) }}</a
+                    >
+                    <span class="text-ink-4"
+                      >(<a
+                        class="!text-inherit"
+                        :href="
+                          timestampLink(
+                            row.article_talk,
+                            row.importance_updated
+                          )
+                        "
+                        >t</a
+                      >)</span
+                    >
+                  </template>
+                  <span v-else class="text-ink-4">—</span>
                 </td>
                 <td
                   class="px-2 py-[6px] text-center"
@@ -130,20 +136,23 @@
                 <td
                   class="whitespace-nowrap px-2 py-[6px] font-mono text-[12px] text-ink-3"
                 >
-                  <a
-                    class="!text-inherit"
-                    :href="timestampLink(row.article, row.quality_updated)"
-                    >{{ formatTimestamp(row.quality_updated) }}</a
-                  >
-                  <span class="text-ink-4"
-                    >(<a
+                  <template v-if="row.quality_updated">
+                    <a
                       class="!text-inherit"
-                      :href="
-                        timestampLink(row.article_talk, row.quality_updated)
-                      "
-                      >t</a
-                    >)</span
-                  >
+                      :href="timestampLink(row.article, row.quality_updated)"
+                      >{{ formatTimestamp(row.quality_updated) }}</a
+                    >
+                    <span class="text-ink-4"
+                      >(<a
+                        class="!text-inherit"
+                        :href="
+                          timestampLink(row.article_talk, row.quality_updated)
+                        "
+                        >t</a
+                      >)</span
+                    >
+                  </template>
+                  <span v-else class="text-ink-4">—</span>
                 </td>
               </tr>
             </tbody>
@@ -474,7 +483,10 @@ export default {
       await this.getCategoryLinks();
     },
     formatTimestamp: function (ts) {
-      return ts.split('T')[0];
+      if (!ts) {
+        return '';
+      }
+      return String(ts).split('T')[0];
     },
     timestampLink: function (articleName, ts) {
       return `${
