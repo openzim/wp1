@@ -38,6 +38,19 @@ class Builder(AbstractBuilder):
 
         return "\n".join(valid).encode("utf-8")
 
+    def _article_name(self, item: str, project: str) -> str:
+        wiki_prefix = f"https://{project}/wiki/"
+        index_prefix = f"https://{project}/w/index.php?title="
+        if item.startswith(wiki_prefix):
+            return urllib.parse.unquote(
+                item.removeprefix(wiki_prefix).partition("?")[0]
+            )
+        if item.startswith(index_prefix):
+            return urllib.parse.unquote_plus(
+                item.removeprefix(index_prefix).partition("&")[0]
+            )
+        return urllib.parse.unquote(item)
+
     def validate(
         self, **params: Any
     ) -> tuple[list[str] | str, list[str] | str, list[str]]:
@@ -51,8 +64,6 @@ class Builder(AbstractBuilder):
         forbidden_chars = []
         errors = []
         project_domain = params.get("project", "en.wikipedia.org")
-        wiki_prefix = f"https://{project_domain}/wiki/"
-        index_prefix = f"https://{project_domain}/w/index.php?title="
         for item in params["list"]:
             is_valid = True
             item = item.strip().replace(" ", "_")
@@ -60,14 +71,7 @@ class Builder(AbstractBuilder):
             if item == "" or item.startswith("#"):
                 continue
             decoded_item = urllib.parse.unquote(item)
-            if item.startswith(wiki_prefix):
-                title = item.removeprefix(wiki_prefix).partition("?")[0]
-                article_name = urllib.parse.unquote(title)
-            elif item.startswith(index_prefix):
-                title = item.removeprefix(index_prefix).partition("&")[0]
-                article_name = urllib.parse.unquote_plus(title)
-            else:
-                article_name = decoded_item
+            article_name = self._article_name(item, project_domain)
             len_item = len(article_name.encode("utf-8"))
             char_set = ["#", "<", ">", "[", "]", "{", "}", "|"]
             for forbidden_character in char_set:
