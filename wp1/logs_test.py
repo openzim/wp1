@@ -941,7 +941,9 @@ class LogsTest(BaseCombinedDbTest):
         test_logs = [
             l for l in self._logs() if l.l_revision_timestamp.startswith(b"2018-12-25")
         ]
-        self.assertGreater(len(test_logs), 2)
+        # Only the count of an oversized day is used, so repeating one log is
+        # enough to get a count that needs a thousands separator.
+        test_logs = test_logs[:1] * 1234
 
         actual = logs.section_for_date(
             self.wikidb,
@@ -953,8 +955,8 @@ class LogsTest(BaseCombinedDbTest):
 
         self.assertEqual(
             "<noinclude>\n=== December 25, 2018 ===\n</noinclude>\n"
-            "The log for this date is too large to upload. It contains %s entries.\n"
-            % len(test_logs),
+            "The log for this date is too large to upload. "
+            "It contains 1,234 entries.\n",
             actual,
         )
 
