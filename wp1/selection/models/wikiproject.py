@@ -61,6 +61,12 @@ class Builder(AbstractBuilder):
             raise Wp1FatalSelectionError("Cannot validate without param `wp10db`")
         if "include" not in params or not params["include"]:
             return ([], [], ["Missing articles to include"])
+        for kind in ("include", "exclude"):
+            value = params.get(kind, [])
+            if not isinstance(value, list) or not all(
+                isinstance(item, str) for item in value
+            ):
+                return ([], [], ["The %s parameter must be a list of strings" % kind])
 
         valid: list[str] = []
         invalid: list[str] = []
