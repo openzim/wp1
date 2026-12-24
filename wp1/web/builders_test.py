@@ -839,6 +839,57 @@ class BuildersTest(BaseWebTestcase):
         self.assertEqual(b"1234-a", data["z_task_id"])
         self.assertEqual(b"REQUESTED", data["z_status"])
 
+    @patch("wp1.zimfarm._zimfarm_request")
+    def test_create_zim_file_before_selection_is_ready(self, mock_request):
+        builder_id = self._insert_builder()
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            response = client.post(
+                f"/v1/builders/{builder_id}/zim",
+                json={"title": "Test title", "description": "Test description"},
+            )
+
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            {"error_messages": ["Selection is not ready for ZIM generation"]},
+            response.get_json(),
+        )
+        mock_request.assert_not_called()
+
+    @patch("wp1.zimfarm._zimfarm_request")
+    def test_create_zim_file_for_unavailable_selection(self, mock_request):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self.app = create_app()
+        for status, object_key, count in (
+            ("FAILED", None, None),
+            ("CAN_RETRY", None, None),
+            ("OK", None, 1),
+            ("OK", "empty.tsv", 0),
+        ):
+            with self.subTest(status=status, object_key=object_key, count=count):
+                with self.wp10db.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE selections SET s_status = %s, s_object_key = %s, s_article_count = %s WHERE s_id = 3",
+                        (status, object_key, count),
+                    )
+                self.wp10db.commit()
+                with self.override_db(self.app), self.app.test_client() as client:
+                    with client.session_transaction() as sess:
+                        sess["user"] = self.USER
+                    response = client.post(
+                        f"/v1/builders/{builder_id}/zim",
+                        json={"title": "Test title", "description": "Test description"},
+                    )
+                self.assertEqual(400, response.status_code)
+                self.assertEqual(
+                    {"error_messages": ["Selection is not ready for ZIM generation"]},
+                    response.get_json(),
+                )
+        mock_request.assert_not_called()
+
     @patch("wp1.zimfarm.request_zimfarm_task")
     @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
     def test_create_zim_file_for_builder_with_flavour(

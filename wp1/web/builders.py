@@ -19,6 +19,7 @@ from wp1.exceptions import (
     ObjectNotFoundError,
     UserNotAuthorizedError,
     ZimFarmError,
+    ZimFarmSelectionNotReadyError,
     ZimFarmTooManyArticlesError,
 )
 from wp1.web import authenticate, emails
@@ -342,6 +343,7 @@ def create_zim_file_for_builder(builder_id):
     except ZimFarmTooManyArticlesError as e:
         return flask.jsonify({"error_messages": [e.user_message()]}), 400
     except (
+        ZimFarmSelectionNotReadyError,
         InvalidZimTitleError,
         InvalidZimDescriptionError,
         InvalidZimLongDescriptionError,
