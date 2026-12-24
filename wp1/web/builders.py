@@ -33,6 +33,10 @@ builders = flask.Blueprint("builders", __name__)
 
 logger = logging.getLogger(__name__)
 
+# Keyword arguments passed explicitly to Builder.validate(). They must not also
+# appear in the user-supplied params, which are splatted into the same call.
+_RESERVED_VALIDATE_PARAMS = frozenset(("project", "wp10db", "user_id", "builder_id"))
+
 
 def _create_or_update_builder(wp10db, data, builder_id=None):
     if not isinstance(data, dict):
@@ -54,6 +58,10 @@ def _create_or_update_builder(wp10db, data, builder_id=None):
         or not params
     ):
         return "Missing list_name or project or model or params", 400
+
+    reserved = sorted(_RESERVED_VALIDATE_PARAMS.intersection(params))
+    if reserved:
+        return "Reserved keys not allowed in params: %s" % ", ".join(reserved), 400
 
     try:
         builder_cls = logic_builder.get_builder_module_class(model)

@@ -559,6 +559,25 @@ class BuildersTest(BaseWebTestcase):
                     rv = client.post("/v1/builders/%s" % builder_id, json=payload)
                     self.assertEqual("400 BAD REQUEST", rv.status)
 
+    def test_create_reserved_params_keys(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            for key in ("project", "wp10db", "user_id", "builder_id"):
+                with self.subTest(key=key):
+                    rv = client.post(
+                        "/v1/builders/",
+                        json={
+                            "name": "my_list",
+                            "project": "en.wikipedia.fake",
+                            "model": "wp1.selection.models.simple",
+                            "params": {"list": self.valid_article_name, key: "x"},
+                        },
+                    )
+                    self.assertEqual("400 BAD REQUEST", rv.status)
+                    self.assertIn(key, rv.get_data(as_text=True))
+
     def test_selection_unauthorized_user_create(self):
         self.app = create_app()
         with self.app.test_client() as client:
