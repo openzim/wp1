@@ -68,7 +68,9 @@ class Builder(AbstractBuilder):
                 if variable in row
                 and self._is_article_url(project, row[variable]["value"])
             ]
-            articles = [title for title in titles if title.strip()]
+            # MediaWiki reads underscores in a title as spaces, so a title made
+            # only of underscores and whitespace is blank too.
+            articles = [title for title in titles if title.replace("_", " ").strip()]
             if articles:
                 return articles
         return []

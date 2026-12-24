@@ -210,6 +210,8 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                     {"url": {"value": "https://en.wikipedia.org/wiki/"}},
                     {"url": {"value": "https://en.wikipedia.org/wiki/Paris"}},
                     {"url": {"value": "https://en.wikipedia.org/wiki/%20"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/_"}},
+                    {"url": {"value": "https://en.wikipedia.org/wiki/%5F%20"}},
                 ]
             }
         }
