@@ -386,8 +386,10 @@ export default {
     this.cancelPendingRequest();
   },
   watch: {
-    requestKey: function () {
-      this.updateTable();
+    requestKey: async function () {
+      // Await so fetch errors reach Vue's error handler instead of being
+      // dropped as unhandled promise rejections.
+      await this.updateTable();
     },
   },
   methods: {
