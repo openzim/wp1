@@ -694,6 +694,7 @@ export default {
       }/zim`;
 
       this.processing = true;
+      const seq = this.loadSeq;
       const payload = {
         title: this.zimTitle,
         description: this.description,
@@ -720,22 +721,30 @@ export default {
         credentials: 'include',
         body: JSON.stringify(payload),
       });
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.processing = false;
 
       if (!response.ok) {
-        this.success = false;
         const fallback = `Request failed (HTTP ${response.status})`;
+        let errors;
         try {
           const data = await response.json();
-          this.errors = data.error_messages || [data.error || fallback];
+          errors = data.error_messages || [data.error || fallback];
         } catch (e) {
-          this.errors = [fallback];
+          errors = [fallback];
         }
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        this.success = false;
+        this.errors = errors;
         return;
       }
 
       this.forceExpiredDisplay = false;
-      await this.getStatus();
+      await this.getStatus(seq);
     },
     validateInput: function (field, maxLength) {
       if (this.graphemeCount(this[field]) > maxLength) {
@@ -780,6 +789,7 @@ export default {
     deleteSchedule: async function () {
       if (!this.activeSchedule) return;
 
+      const seq = this.loadSeq;
       this.deletingSchedule = true;
       try {
         const response = await fetch(
@@ -790,22 +800,33 @@ export default {
             credentials: 'include',
           }
         );
+        if (seq !== this.loadSeq) {
+          return;
+        }
 
         if (response.ok) {
           this.activeSchedule = null;
-          await this.getStatus();
+          await this.getStatus(seq);
         } else {
           const errorData = await response.json();
+          if (seq !== this.loadSeq) {
+            return;
+          }
           this.errors = errorData.error_messages || [
             `Failed to delete schedule (HTTP ${response.status})`,
           ];
           this.success = false;
         }
       } catch (error) {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         this.errors = ['Failed to delete schedule: ' + error.message];
         this.success = false;
       } finally {
-        this.deletingSchedule = false;
+        if (seq === this.loadSeq) {
+          this.deletingSchedule = false;
+        }
       }
     },
     formatDate: function (dateString) {
