@@ -1,6 +1,6 @@
 import logging
 import pickle
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import attr
 from redis import Redis
@@ -16,6 +16,7 @@ config = get_conf()
 NOT_A_CLASS = config["NOT_A_CLASS"]
 UNASSESSED_CLASS = config["UNASSESSED_CLASS"]
 ALL_ASSESSMENTS_CACHE_KEY = "all_assessment_numbers"
+BATCH_SIZE = 1000
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,34 @@ def get_project_ratings(wp10db, project_name):
             {"r_project": project_name},
         )
         return [Rating(**db_rating) for db_rating in cursor.fetchall()]
+
+
+def get_project_articles(wp10db, project_name, backlog):
+    titles = list(backlog)
+    articles = []
+    wp10db.ping()
+    with wp10db.cursor() as cursor:
+        for i in range(0, len(titles), BATCH_SIZE):
+            batch = titles[i : i + BATCH_SIZE]
+            cursor.execute(
+                """
+              SELECT r_article, r_quality, r_importance FROM ratings
+              WHERE r_project = %s AND r_namespace = 0 AND r_article IN %s
+            """,
+                (project_name, batch),
+            )
+            for row in cursor.fetchall():
+                articles.append(
+                    {
+                        "title": row["r_article"].decode("utf-8").replace("_", " "),
+                        "created": datetime.strptime(
+                            backlog[row["r_article"]].decode("utf-8"), "%Y%m%d%H%M%S"
+                        ),
+                        "quality": row["r_quality"],
+                        "importance": row["r_importance"],
+                    }
+                )
+    return sorted(articles, key=lambda a: (a["created"], a["title"]))
 
 
 def _project_rating_query(

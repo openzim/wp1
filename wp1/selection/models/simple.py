@@ -84,7 +84,9 @@ class Builder(AbstractBuilder):
                 invalid_article_names.append(decoded_item)
                 is_valid = False
             if is_valid:
-                valid_article_names.append(article_name)
+                # MediaWiki treats underscores as spaces, so "_" is blank too.
+                if article_name.replace("_", " ").strip():
+                    valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(
                 "The list contained the following invalid characters: "

@@ -63,6 +63,13 @@ of text than an actual article name.",
         actual = simple_test_builder.build("text/tab-separated-values", **params)
         self.assertEqual(b"Eiffel_Tower\nStatue_of_Liberty\nLibertas", actual)
 
+    def test_build_ignores_blank_url_titles(self):
+        params = {
+            "list": ["Mars", "https://en.wikipedia.org/wiki/%20", "Venus"],
+        }
+        actual = SimpleBuilder().build("text/tab-separated-values", **params)
+        self.assertEqual(b"Mars\nVenus", actual)
+
     def test_build_unrecognized_content_type(self):
         simple_test_builder = SimpleBuilder()
         with self.assertRaises(Wp1FatalSelectionError):
@@ -177,7 +184,16 @@ of text than an actual article name.",
 
     def test_validate_empty_items(self):
         simple_test_builder = SimpleBuilder()
-        for items in ([], ["   "], ["# Heading"], ["# Heading", "   "]):
+        for items in (
+            [],
+            ["   "],
+            ["# Heading"],
+            ["# Heading", "   "],
+            ["https://en.wikipedia.org/wiki/"],
+            ["https://en.wikipedia.org/w/index.php?title="],
+            ["https://en.wikipedia.org/wiki/_"],
+            ["https://en.wikipedia.org/wiki/%20%5F"],
+        ):
             with self.subTest(items=items):
                 actual = simple_test_builder.validate(list=items)
                 self.assertEqual(([], [], ["Empty List"]), actual)

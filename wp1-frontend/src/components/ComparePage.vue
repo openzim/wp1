@@ -102,6 +102,12 @@ export default {
     };
   },
   computed: {
+    // Project names can contain slashes (AC/DC), so they are encoded.
+    comparePath: function () {
+      return `/compare/${encodeURIComponent(
+        this.projectA
+      )}/${encodeURIComponent(this.projectB)}`;
+    },
     showCompareButton: function () {
       return (
         !this.compareClicked && (!this.incomingSearchA || !this.incomingSearchB)
@@ -154,7 +160,7 @@ export default {
         return;
       }
       this.$router.push({
-        path: `/compare/${this.projectA}/${this.projectB}`,
+        path: this.comparePath,
         query: {
           quality: this.$route.query.quality,
           importance: this.$route.query.importance,
@@ -185,7 +191,7 @@ export default {
     onCompareClick: async function () {
       this.compareClicked = true;
       this.$router.push({
-        path: `/compare/${this.projectA}/${this.projectB}`,
+        path: this.comparePath,
         query: {
           quality: this.projectAQuality,
           importance: this.projectAImportance,

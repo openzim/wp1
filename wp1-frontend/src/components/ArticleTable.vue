@@ -97,20 +97,26 @@
                 <td
                   class="whitespace-nowrap px-2 py-[6px] font-mono text-[12px] text-ink-3"
                 >
-                  <a
-                    class="!text-inherit"
-                    :href="timestampLink(row.article, row.importance_updated)"
-                    >{{ formatTimestamp(row.importance_updated) }}</a
-                  >
-                  <span class="text-ink-4"
-                    >(<a
+                  <template v-if="row.importance_updated">
+                    <a
                       class="!text-inherit"
-                      :href="
-                        timestampLink(row.article_talk, row.importance_updated)
-                      "
-                      >t</a
-                    >)</span
-                  >
+                      :href="timestampLink(row.article, row.importance_updated)"
+                      >{{ formatTimestamp(row.importance_updated) }}</a
+                    >
+                    <span class="text-ink-4"
+                      >(<a
+                        class="!text-inherit"
+                        :href="
+                          timestampLink(
+                            row.article_talk,
+                            row.importance_updated
+                          )
+                        "
+                        >t</a
+                      >)</span
+                    >
+                  </template>
+                  <span v-else class="text-ink-4">—</span>
                 </td>
                 <td
                   class="px-2 py-[6px] text-center"
@@ -130,20 +136,23 @@
                 <td
                   class="whitespace-nowrap px-2 py-[6px] font-mono text-[12px] text-ink-3"
                 >
-                  <a
-                    class="!text-inherit"
-                    :href="timestampLink(row.article, row.quality_updated)"
-                    >{{ formatTimestamp(row.quality_updated) }}</a
-                  >
-                  <span class="text-ink-4"
-                    >(<a
+                  <template v-if="row.quality_updated">
+                    <a
                       class="!text-inherit"
-                      :href="
-                        timestampLink(row.article_talk, row.quality_updated)
-                      "
-                      >t</a
-                    >)</span
-                  >
+                      :href="timestampLink(row.article, row.quality_updated)"
+                      >{{ formatTimestamp(row.quality_updated) }}</a
+                    >
+                    <span class="text-ink-4"
+                      >(<a
+                        class="!text-inherit"
+                        :href="
+                          timestampLink(row.article_talk, row.quality_updated)
+                        "
+                        >t</a
+                      >)</span
+                    >
+                  </template>
+                  <span v-else class="text-ink-4">—</span>
                 </td>
               </tr>
             </tbody>
@@ -351,40 +360,35 @@ export default {
       url.searchParams.append('format', 'tsv');
       return url.toString();
     },
+    requestKey: function () {
+      return JSON.stringify([
+        this.projectId,
+        this.projectIdB,
+        this.importance,
+        this.quality,
+        this.importanceB,
+        this.qualityB,
+        this.page,
+        this.numRows,
+        this.articlePattern,
+      ]);
+    },
+  },
+  beforeCreate: function () {
+    this.fetchSeq = 0;
+    this.abortController = null;
+    this.loadingTimer = null;
   },
   created: function () {
     this.updateTable();
   },
+  beforeUnmount: function () {
+    this.cancelPendingRequest();
+  },
   watch: {
-    projectId: async function (projectId) {
-      if (!projectId) {
-        this.articleData = null;
-        return;
-      }
-      await this.updateTable();
-    },
-    projectIdB: async function () {
-      await this.updateTable();
-    },
-    importance: async function () {
-      await this.updateTable();
-    },
-    quality: async function () {
-      await this.updateTable();
-    },
-    importanceB: async function () {
-      await this.updateTable();
-    },
-    qualityB: async function () {
-      await this.updateTable();
-    },
-    page: async function () {
-      await this.updateTable();
-    },
-    numRows: async function () {
-      await this.updateTable();
-    },
-    articlePattern: async function () {
+    requestKey: async function () {
+      // Await so fetch errors reach Vue's error handler instead of being
+      // dropped as unhandled promise rejections.
       await this.updateTable();
     },
   },
@@ -446,35 +450,97 @@ export default {
     classFill: function (qualOrImp) {
       return fillClass(this.classLabel(qualOrImp));
     },
-    getCategoryLinks: async function () {
+    cancelPendingRequest: function () {
+      this.fetchSeq += 1;
+      if (this.loadingTimer !== null) {
+        clearTimeout(this.loadingTimer);
+        this.loadingTimer = null;
+      }
+      if (this.abortController) {
+        this.abortController.abort();
+        this.abortController = null;
+      }
+    },
+    getCategoryLinks: async function (seq, signal) {
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/projects/${
           this.projectId
-        }/category_links`
+        }/category_links`,
+        { signal }
       );
-      this.categoryLinks = await response.json();
+      if (seq !== this.fetchSeq || !response.ok) {
+        return;
+      }
+      const data = await response.json();
+      if (seq !== this.fetchSeq) {
+        return;
+      }
+      this.categoryLinks = data;
     },
     updateTable: async function () {
+      this.cancelPendingRequest();
+      if (!this.projectId) {
+        this.articleData = null;
+        this.loading = false;
+        return;
+      }
+
+      const seq = this.fetchSeq;
+      const controller = new AbortController();
+      this.abortController = controller;
       const url = this.articlesUrl(true);
 
       let finishedRequest = false;
-      setTimeout(() => {
-        if (!finishedRequest) {
+      this.loadingTimer = setTimeout(() => {
+        this.loadingTimer = null;
+        if (!finishedRequest && seq === this.fetchSeq) {
           this.loading = true;
         }
       }, 100);
-      const response = await fetch(url);
-      finishedRequest = true;
-      if (response.ok) {
-        this.articleData = await response.json();
-      } else {
-        this.articleData = null;
+
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        finishedRequest = true;
+        if (seq !== this.fetchSeq) {
+          return;
+        }
+        if (this.loadingTimer !== null) {
+          clearTimeout(this.loadingTimer);
+          this.loadingTimer = null;
+        }
+        if (response.ok) {
+          const data = await response.json();
+          if (seq !== this.fetchSeq) {
+            return;
+          }
+          this.articleData = data;
+        } else {
+          this.articleData = null;
+        }
+        this.loading = false;
+        await this.getCategoryLinks(seq, controller.signal);
+      } catch (err) {
+        if (err.name === 'AbortError' || seq !== this.fetchSeq) {
+          return;
+        }
+        finishedRequest = true;
+        if (this.loadingTimer !== null) {
+          clearTimeout(this.loadingTimer);
+          this.loadingTimer = null;
+        }
+        this.loading = false;
+        throw err;
+      } finally {
+        if (this.abortController === controller) {
+          this.abortController = null;
+        }
       }
-      this.loading = false;
-      await this.getCategoryLinks();
     },
     formatTimestamp: function (ts) {
-      return ts.split('T')[0];
+      if (!ts) {
+        return '';
+      }
+      return String(ts).split('T')[0];
     },
     timestampLink: function (articleName, ts) {
       return `${

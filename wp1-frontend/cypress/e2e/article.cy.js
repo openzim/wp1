@@ -256,4 +256,71 @@ describe('the article page', () => {
       });
     });
   });
+
+  it('renders rows safely when rating timestamps are null', () => {
+    cy.fixture('articles_alien_top_fa.json').then((data) => {
+      cy.intercept('v1/projects/Alien/articles', {
+        ...data,
+        articles: [
+          {
+            ...data.articles[0],
+            importance_updated: null,
+            quality_updated: null,
+          },
+          data.articles[1],
+        ],
+      }).as('nullTsArticles');
+    });
+
+    cy.visit('/#/project/Alien/articles');
+    cy.wait('@nullTsArticles');
+
+    cy.get('tbody tr').should('have.length', 2);
+    cy.get('tbody tr')
+      .eq(0)
+      .within(() => {
+        cy.contains('Alien vs. Predator (film)').should('be.visible');
+        cy.get('td').eq(4).should('have.text', '—');
+        cy.get('td').eq(6).should('have.text', '—');
+        cy.get('a[href*="timestamp=null"]').should('not.exist');
+      });
+    cy.get('tbody tr')
+      .eq(1)
+      .within(() => {
+        cy.get('td').eq(4).should('contain.text', '2015-11-27');
+        cy.get('td').eq(6).should('contain.text', '2013-06-12');
+      });
+  });
+
+  it('keeps the newest filter results when an earlier request resolves later', () => {
+    cy.fixture('articles_alien_top_fa.json').then((faData) => {
+      cy.intercept('v1/projects/Alien/articles?quality=FA-Class', {
+        delay: 1000,
+        body: faData,
+      }).as('staleFA');
+    });
+    cy.fixture('articles_alien_top_b.json').then((bData) => {
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class', {
+        body: bData,
+      }).as('fastB');
+    });
+
+    cy.visit('/#/project/Alien/articles');
+
+    // Fire a slow FA-Class request, then immediately switch to a fast B-Class request.
+    cy.get('#qualitySelect').select('FA');
+    cy.get('#updateRating').click();
+
+    cy.window().then((win) => {
+      win.location.hash = '#/project/Alien/articles?quality=B-Class';
+    });
+
+    cy.wait('@fastB');
+    cy.contains('Alien: Covenant').should('be.visible');
+
+    // Wait past the stale FA-Class response delay and verify B-Class rows stay shown.
+    cy.wait(1200);
+    cy.contains('Alien: Covenant').should('be.visible');
+    cy.contains('Prometheus (2012 film)').should('not.exist');
+  });
 });
