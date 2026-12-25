@@ -15,7 +15,7 @@
   "selection_errors": [
     {
       "error_messages": [
-        "Referenced builder Retry Builder (retry-builder) latest selection failed but can be retried"
+        "Retry Builder failed to build, but can be retried"
       ],
       "referenced_builder_errors": [
         {
@@ -23,9 +23,9 @@
           "builder_name": "Retry Builder",
           "builder_model": "wp1.selection.models.simple",
           "code": "REFERENCED_SELECTION_RETRYABLE_FAILURE",
-          "message": "Referenced builder Retry Builder (retry-builder) latest selection failed but can be retried",
-          "reason": "latest selection failed but can be retried",
-          "action": "Open this list and retry it, then retry this Combinator.",
+          "message": "Retry Builder failed to build, but can be retried",
+          "reason": "failed to build, but can be retried",
+          "action": "Open this selection and retry it, then retry this combinator.",
           "status": "CAN_RETRY"
         }
       ],
