@@ -38,6 +38,18 @@ class Builder(AbstractBuilder):
 
         return "\n".join(valid).encode("utf-8")
 
+    def _article_name(self, item: str, project: str) -> str:
+        wiki_prefix = f"https://{project}/wiki/"
+        index_prefix = f"https://{project}/w/index.php?title="
+        if item.startswith(wiki_prefix):
+            return urllib.parse.unquote(
+                item.removeprefix(wiki_prefix).partition("?")[0]
+            )
+        if item.startswith(index_prefix):
+            title = item.removeprefix(index_prefix).partition("&")[0]
+            return urllib.parse.unquote_plus(title).replace(" ", "_")
+        return urllib.parse.unquote(item)
+
     def validate(
         self, **params: Any
     ) -> tuple[list[str] | str, list[str] | str, list[str]]:
@@ -50,6 +62,7 @@ class Builder(AbstractBuilder):
         valid_article_names = []
         forbidden_chars = []
         errors = []
+        project_domain = params.get("project", "en.wikipedia.org")
         for item in params["list"]:
             is_valid = True
             item = item.strip().replace(" ", "_")
@@ -57,7 +70,8 @@ class Builder(AbstractBuilder):
             if item == "" or item.startswith("#"):
                 continue
             decoded_item = urllib.parse.unquote(item)
-            len_item = len(decoded_item.encode("utf-8"))
+            article_name = self._article_name(item, project_domain)
+            len_item = len(article_name.encode("utf-8"))
             char_set = ["#", "<", ">", "[", "]", "{", "}", "|"]
             for forbidden_character in char_set:
                 if forbidden_character in decoded_item:
@@ -70,14 +84,6 @@ class Builder(AbstractBuilder):
                 invalid_article_names.append(decoded_item)
                 is_valid = False
             if is_valid:
-                project_domain = "en.wikipedia.org"
-                if "project" in params:
-                    project_domain = params["project"]
-                wiki_prefix = f"https://{project_domain}/wiki/"
-                index_prefix = f"https://{project_domain}/w/index.php?title="
-                article_name = decoded_item.replace(wiki_prefix, "").replace(
-                    index_prefix, ""
-                )
                 # MediaWiki treats underscores as spaces, so "_" is blank too.
                 if article_name.replace("_", " ").strip():
                     valid_article_names.append(article_name)

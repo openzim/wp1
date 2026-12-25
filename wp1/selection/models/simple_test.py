@@ -270,6 +270,35 @@ of text than an actual article name.",
         actual = simple_builder_test.validate(**params)
         self.assertEqual(expected, actual)
 
+    def test_validate_article_urls_with_query_parameters(self):
+        params = {
+            "list": [
+                "https://de.wikipedia.org/wiki/AC/DC?oldid=123",
+                "https://de.wikipedia.org/w/index.php?title=Marie_Curie&oldid=456",
+                "https://de.wikipedia.org/wiki/What%3F?oldid=789",
+                "Who?",
+            ],
+            "project": "de.wikipedia.org",
+        }
+        actual = SimpleBuilder().validate(**params)
+        self.assertEqual((["AC/DC", "Marie_Curie", "What?", "Who?"], [], []), actual)
+
+    def test_validate_index_php_title_plus_becomes_underscore(self):
+        actual = SimpleBuilder().validate(
+            list=[
+                "https://en.wikipedia.org/w/index.php?title=Marie+Curie&oldid=1",
+                "https://en.wikipedia.org/w/index.php?title=C%2B%2B&oldid=2",
+            ]
+        )
+        self.assertEqual((["Marie_Curie", "C++"], [], []), actual)
+
+    def test_validate_checks_title_length_without_url_prefix(self):
+        title = "a" * 240
+        actual = SimpleBuilder().validate(
+            list=[f"https://en.wikipedia.org/wiki/{title}"]
+        )
+        self.assertEqual(([title], [], []), actual)
+
     def test_non_en_url_stripping(self):
         simple_builder_test = SimpleBuilder()
         expected = (["Portugal", "Europa", "Marie_Curie"], [], [])
