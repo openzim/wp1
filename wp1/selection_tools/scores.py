@@ -64,9 +64,9 @@ class Rating(NamedTuple):
 
 
 def _log10(value: float) -> float:
-    # Computed as the Perl did, log(v) / log(10), which is a hair under the
-    # exact value at some powers of ten: int(100 * _log10(1000)) is 299.
-    return math.log(value) / math.log(10) if value else 0.0
+    # math.log10, not the Perl's log(v) / log(10): that is a hair under the
+    # exact value at some powers of ten, so int(100 * ...) of 1000 was 299.
+    return math.log10(value) if value else 0.0
 
 
 def _parse_rating(rating: str) -> Rating:
