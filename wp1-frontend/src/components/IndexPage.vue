@@ -74,7 +74,7 @@ export default {
   watch: {
     currentProject: function (val) {
       if (val && val !== this.$route.params.projectName) {
-        this.$router.push({ path: `/project/${val}` });
+        this.$router.push({ path: `/project/${encodeURIComponent(val)}` });
       }
     },
   },
