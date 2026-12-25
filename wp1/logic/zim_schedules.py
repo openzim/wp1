@@ -11,6 +11,7 @@ import wp1.queues as queues
 
 from wp1.constants import TS_FORMAT_WP10, SECONDS_PER_MONTH
 from wp1.config import get_settings
+from wp1.text import to_str
 from wp1.timestamp import utcnow
 from wp1.models.wp10.builder import Builder
 from wp1.models.wp10.zim_schedule import ZimSchedule
@@ -122,7 +123,7 @@ def delete_zim_schedule(redis: Redis, wp10db: Connection, schedule_id: bytes) ->
 
     # Cancel the scheduled RQ job if it exists
     if schedule.s_rq_job_id:
-        queues.cancel_scheduled_job(redis, schedule.s_rq_job_id.decode("utf-8"))
+        queues.cancel_scheduled_job(redis, to_str(schedule.s_rq_job_id))
 
     # Delete the schedule from the database
     with wp10db.cursor() as cursor:
@@ -188,7 +189,7 @@ def get_username_by_zim_schedule_id(
         row = cursor.fetchone()
     if not row:
         return None
-    return row["u_username"].decode("utf-8") if row["u_username"] else None
+    return to_str(row["u_username"]) or None
 
 
 def set_zim_schedule_id_to_zim_task_by_selection(
@@ -266,8 +267,8 @@ def generate_notification_unsubscribe_token(schedule: ZimSchedule) -> str:
         raise ValueError("Cannot issue an unsubscribe token without a recipient")
     return _notification_unsubscribe_serializer().dumps(
         {
-            "schedule_id": schedule.s_id.decode("utf-8"),
-            "email": schedule.s_email.decode("utf-8"),
+            "schedule_id": to_str(schedule.s_id),
+            "email": to_str(schedule.s_email),
         }
     )
 
@@ -370,19 +371,15 @@ def schedule_future_zimfile_generations(
         # Email not previously confirmed, generate token and send confirmation email
         zim_schedule.s_email_confirmation_token = generate_email_confirmation_token()
         username = get_username_by_zim_schedule_id(wp10db, zim_schedule_id)
-        zim_title = (
-            zim_schedule.s_title.decode("utf-8")
-            if zim_schedule.s_title
-            else "Your ZIM File"
-        )
+        zim_title = to_str(zim_schedule.s_title) or "Your ZIM File"
 
-        token = zim_schedule.s_email_confirmation_token.decode("utf-8")
+        token = to_str(zim_schedule.s_email_confirmation_token)
         email_confirm_url = get_settings().CLIENT_API_URL
         confirm_url = f"{email_confirm_url}/v1/zim/confirm-email?token={token}"
         unsubscribe_url = f"{email_confirm_url}/v1/zim/unsubscribe-email?token={token}"
         send_zim_email_confirmation(
             recipient_username=username,
-            recipient_email=email.decode("utf-8"),
+            recipient_email=to_str(email),
             zim_title=zim_title,
             confirm_url=confirm_url,
             unsubscribe_url=unsubscribe_url,

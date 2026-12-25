@@ -25,6 +25,7 @@ from wp1.models.wp10.category import Category
 from wp1.models.wp10.project import Project
 from wp1.models.wp10.rating import Rating
 from wp1.redis_db import connect as redis_connect
+from wp1.text import to_bytes, to_str
 from wp1.wiki_db import connect as wiki_connect
 from wp1.wp10_db import connect as wp10_connect
 
@@ -43,6 +44,15 @@ ROOT_CATEGORY = config["ROOT_CATEGORY"].encode("utf-8")
 
 RE_INDICATOR = re.compile(b"([A-Za-z]+)[ _-]")
 RE_REJECT_GENERIC = re.compile(ARTICLES_LABEL + b"_" + BY_QUALITY, re.I)
+
+
+def _article_ref(namespace, title):
+    """The key of an article in the dicts and sets of a project update.
+
+    The title can come from either database, as bytes or str. The key is
+    always bytes, so that both kinds of title give the same key.
+    """
+    return str(namespace).encode("utf-8") + b":" + to_bytes(title)
 
 
 def count_projects(wp10db):
@@ -93,7 +103,7 @@ def update_project_by_name(project_name, track_progress=False):
 
 
 def update_global_articles_for_project_name(wp10db, project_name):
-    logger.info("Executing global update for: %s" % project_name.decode("utf-8"))
+    logger.info("Executing global update for: %s" % to_str(project_name))
     with wp10db.cursor() as cursor:
         cursor.execute(
             """
@@ -139,14 +149,14 @@ def project_names_to_update(wikidb):
     # List instead of iterate because the query will be reused in the processing
     # steps and if we don't exhaust it now, it will get truncated.
     for category_page in list(projects_in_root):
-        if BY_QUALITY not in category_page.page_title:
+        page_title = to_bytes(category_page.page_title)
+        if BY_QUALITY not in page_title:
             logger.info(
-                "Skipping %s -- it does not have quality in title"
-                % category_page.page_title.decode("utf-8")
+                "Skipping %s -- it does not have quality in title" % to_str(page_title)
             )
             continue
 
-        if RE_REJECT_GENERIC.match(category_page.page_title):
+        if RE_REJECT_GENERIC.match(page_title):
             logger.info(
                 'Skipping %r -- it is a generic "articles by quality"' % category_page
             )
@@ -212,7 +222,7 @@ def get_project_by_name(wp10db, project_name):
 
 def update_category(wp10db, project, page, extra, kind, rating_to_category):
     replaces = None
-    extra_category = extra.get("extra", {}).get(page.page_title.decode("utf-8"))
+    extra_category = extra.get("extra", {}).get(to_str(page.page_title))
     if extra_category is not None:
         rating = extra_category.get("title")
         ranking = extra_category.get("ranking")
@@ -236,10 +246,10 @@ def update_category(wp10db, project, page, extra, kind, rating_to_category):
         if kind == AssessmentKind.QUALITY:
             replaces = extra_category.get("replaces")
     else:
-        md = RE_INDICATOR.search(page.page_title)
+        md = RE_INDICATOR.search(to_bytes(page.page_title))
         if not md:
             logger.debug(
-                "Skipping page with no class match: %s", page.page_title.decode("utf-8")
+                "Skipping page with no class match: %s", to_str(page.page_title)
             )
             return
 
@@ -252,7 +262,7 @@ def update_category(wp10db, project, page, extra, kind, rating_to_category):
         if rating not in rating_map:
             logger.debug(
                 "Skipping page with indicator not in mapping: %s | %s",
-                page.page_title.decode("utf-8"),
+                to_str(page.page_title),
                 rating,
             )
             return
@@ -328,7 +338,7 @@ def update_project_categories_by_kind(wikidb, wp10db, project, extra, kind):
 
 
 def _project_progress_key(project_name):
-    return b"progress:%s" % project_name
+    return b"progress:%s" % to_bytes(project_name)
 
 
 def clear_project_progress(redis, project_name):
@@ -372,8 +382,7 @@ def update_project_assessments(
 ):
     old_ratings = {}
     for rating in logic_rating.get_project_ratings(wp10db, project.p_project):
-        rating_ref = str(rating.r_namespace).encode("utf-8") + b":" + rating.r_article
-        old_ratings[rating_ref] = rating
+        old_ratings[_article_ref(rating.r_namespace, rating.r_article)] = rating
 
     if track_progress:
         count_initial_work(redis, wp10db, project.p_project)
@@ -384,9 +393,7 @@ def update_project_assessments(
     }
     all_deferred_logs = []
     for kind in (AssessmentKind.QUALITY, AssessmentKind.IMPORTANCE):
-        logger.debug(
-            "Updating %s assessments by %s", project.p_project.decode("utf-8"), kind
-        )
+        logger.debug("Updating %s assessments by %s", to_str(project.p_project), kind)
         new_ratings, rating_to_category = update_project_assessments_by_kind(
             wikidb,
             wp10db,
@@ -415,7 +422,7 @@ def update_project_assessments(
 
     # Write deferred logs for articles that were not moved.
     for rating, kind, old_rating_value in all_deferred_logs:
-        article_ref = str(rating.r_namespace).encode("utf-8") + b":" + rating.r_article
+        article_ref = _article_ref(rating.r_namespace, rating.r_article)
         if article_ref not in moved_articles:
             logic_rating.add_log_for_rating(redis, rating, kind, old_rating_value)
 
@@ -442,7 +449,7 @@ def update_project_assessments_by_kind(
     n = 0
     new_ratings = defaultdict(list)
     for current_rating, (category, ranking) in rating_to_category.items():
-        logger.info("Fetching article list for %r" % category.decode("utf-8"))
+        logger.info("Fetching article list for %r" % to_str(category))
         current_rating = current_rating.encode("utf-8")
 
         for page in logic_page.get_pages_by_category(wikidb, category):
@@ -454,7 +461,7 @@ def update_project_assessments_by_kind(
                 )
                 continue
 
-            article_ref = str(namespace).encode("utf-8") + b":" + page.page_title
+            article_ref = _article_ref(namespace, page.page_title)
             seen.add(article_ref)
 
             old_rating = old_ratings.get(article_ref)
@@ -462,10 +469,12 @@ def update_project_assessments_by_kind(
 
             if old_rating:
                 rating = Rating(**attr.asdict(old_rating))
+                # Bytes, like the new rating it is compared with in
+                # store_new_ratings.
                 if kind == AssessmentKind.QUALITY:
-                    old_rating_value = rating.r_quality
+                    old_rating_value = to_bytes(rating.r_quality)
                 elif kind == AssessmentKind.IMPORTANCE:
-                    old_rating_value = rating.r_importance
+                    old_rating_value = to_bytes(rating.r_importance)
             else:
                 rating = Rating(
                     r_project=project.p_project,
@@ -490,20 +499,18 @@ def update_project_assessments_by_kind(
 
             if n % 5000 == 0:
                 logger.debug(
-                    "Processed %s articles for %s", n, project.p_project.decode("utf-8")
+                    "Processed %s articles for %s", n, to_str(project.p_project)
                 )
 
             if track_progress:
                 increment_progress_count(redis, project.p_project)
 
     if n < 5000:
-        logger.debug(
-            "Processed %s articles for %s", n, project.p_project.decode("utf-8")
-        )
+        logger.debug("Processed %s articles for %s", n, to_str(project.p_project))
     if n == 0:
         logger.warning(
             "No articles found in project %s for %s",
-            project.p_project.decode("utf-8"),
+            to_str(project.p_project),
             kind,
         )
 
@@ -520,9 +527,9 @@ def store_new_ratings(wp10db, redis, new_ratings, old_ratings, rating_to_categor
     def sort_rating_tuples(rating_tuple):
         rating, kind, _ = rating_tuple
         if kind == AssessmentKind.QUALITY:
-            return rating_to_category[rating.r_quality.decode("utf-8")][1]  # ranking
+            return rating_to_category[to_str(rating.r_quality)][1]  # ranking
         if kind == AssessmentKind.IMPORTANCE:
-            return rating_to_category[rating.r_importance.decode("utf-8")][1]  # ranking
+            return rating_to_category[to_str(rating.r_importance)][1]  # ranking
 
     for article_ref, ratings_list in new_ratings.items():
         sorted_ratings = sorted(ratings_list, key=sort_rating_tuples, reverse=True)
@@ -552,7 +559,7 @@ def process_unseen_articles(
     if len(seen_quality) == 0 and len(seen_importance) == 0:
         logger.warning(
             "Did not find any articles for %s, skipping unseen processing",
-            project.p_project.decode("utf-8"),
+            to_str(project.p_project),
         )
         return moved_articles
 
@@ -569,19 +576,18 @@ def process_unseen_articles(
     for ref, old_rating in old_ratings.items():
         in_quality = ref in seen_quality
         in_importance = ref in seen_importance
+        old_quality = to_bytes(old_rating.r_quality)
+        old_importance = to_bytes(old_rating.r_importance)
 
         move_data = None
         if not in_quality and not in_importance:
             # The article vanished from every category, so it may have been
             # moved or deleted. By default, we evaluate both assessment kinds.
             kind = AssessmentKind.BOTH
-            if old_rating.r_quality == not_a_class_db or old_rating.r_quality is None:
+            if old_quality == not_a_class_db or old_quality is None:
                 # The quality rating is not set, so just evaluate importance
                 kind = AssessmentKind.IMPORTANCE
-                if (
-                    old_rating.r_importance == not_a_class_db
-                    or old_rating.r_importance is None
-                ):
+                if old_importance == not_a_class_db or old_importance is None:
                     # The importance rating is also not set, so don't do anything.
                     skipped += 1
                     continue
@@ -598,15 +604,15 @@ def process_unseen_articles(
             if (
                 seen_quality
                 and not in_quality
-                and old_rating.r_quality is not None
-                and old_rating.r_quality != not_a_class_db
+                and old_quality is not None
+                and old_quality != not_a_class_db
             ):
                 kind = AssessmentKind.QUALITY
             elif (
                 seen_importance
                 and not in_importance
-                and old_rating.r_importance is not None
-                and old_rating.r_importance != not_a_class_db
+                and old_importance is not None
+                and old_importance != not_a_class_db
             ):
                 kind = AssessmentKind.IMPORTANCE
             else:
@@ -626,12 +632,9 @@ def process_unseen_articles(
             )
         if move_data is not None:
             # Track the new name so deferred logs can be skipped for it.
-            new_ref = (
-                str(move_data["dest_ns"]).encode("utf-8")
-                + b":"
-                + move_data["dest_title"]
+            moved_articles.add(
+                _article_ref(move_data["dest_ns"], move_data["dest_title"])
             )
-            moved_articles.add(new_ref)
             logic_page.update_page_moved(
                 wp10db,
                 redis,
@@ -701,7 +704,7 @@ def cleanup_project(wp10db, project):
     logger.info(
         "Deleted %s ratings that were empty for project: %s",
         count,
-        project.p_project.decode("utf-8"),
+        to_str(project.p_project),
     )
 
     # It's possible for the quality to be NULL if the article has a
@@ -712,7 +715,7 @@ def cleanup_project(wp10db, project):
     logger.info(
         "Updated %s ratings, quality == NotAClass for project: %s",
         count,
-        project.p_project.decode("utf-8"),
+        to_str(project.p_project),
     )
 
     # Finally, if a quality is assigned but not an importance, it is
@@ -722,12 +725,12 @@ def cleanup_project(wp10db, project):
     logger.info(
         "Updated %s ratings, importance == NotAClass for project: %s",
         count,
-        project.p_project.decode("utf-8"),
+        to_str(project.p_project),
     )
 
 
 def update_project_record(wp10db, project, metadata):
-    project_display = project.p_project.decode("utf-8")
+    project_display = to_str(project.p_project)
     logger.info("Updating project record: %r", project_display)
 
     num_ratings = logic_rating.count_for_project(wp10db, project)
