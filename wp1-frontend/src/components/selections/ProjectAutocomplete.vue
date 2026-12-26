@@ -1,6 +1,7 @@
 <template>
   <div ref="root" class="relative" @focusout="onFocusOut">
     <input
+      :id="inputId"
       ref="input"
       v-model="search"
       type="text"
@@ -41,6 +42,8 @@ export default {
   name: 'ProjectAutocomplete',
   props: {
     placeholder: { type: String, default: 'WikiProject name' },
+    // Lets the parent point a <label for> at the input.
+    inputId: { type: String, default: undefined },
   },
   data: function () {
     return {

@@ -37,6 +37,14 @@ describe('the selection detail editor', () => {
       cy.get('#row-name').should('be.visible');
     });
 
+    it('labels the field being edited', () => {
+      cy.get('#row-name').click();
+      cy.get('label[for="edit-name"]').should('contain', 'Name');
+      cy.get('#edit-name').type('{esc}');
+      cy.get('#row-list').click();
+      cy.get('label[for="edit-list"]').should('contain', 'Articles');
+    });
+
     it('saves an edited name', () => {
       cy.intercept('POST', 'v1/builders/1', (req) => {
         expect(req.body.name).to.equal('Renamed Builder');
@@ -85,7 +93,10 @@ describe('the selection detail editor', () => {
       cy.get('#row-list').click();
       cy.get('#edit-list').clear();
       cy.get('#save-list').click();
-      cy.contains('Please provide at least one article title.');
+      cy.get('[role="alert"]').should(
+        'contain',
+        'Please provide at least one article title.'
+      );
       cy.get('#edit-list').should('be.visible');
     });
 
@@ -161,6 +172,19 @@ describe('the selection detail editor', () => {
       cy.wait('@delete');
       cy.get('#delete-impact-dialog').should('not.exist');
       cy.url().should('include', '/selections/user');
+    });
+
+    it('announces a failed delete to screen readers', () => {
+      cy.intercept('v1/builders/1/delete-impact', {
+        fixture: 'delete_impact_none.json',
+      });
+      cy.intercept('POST', 'v1/builders/1/delete', { statusCode: 500 });
+      cy.get('#delete-button').click();
+      cy.get('#confirmDeleteButton').click();
+      cy.get('#delete-impact-dialog [role="alert"]').should(
+        'contain',
+        'Could not delete this selection.'
+      );
     });
 
     describe('when combinators depend on this selection', () => {
@@ -255,6 +279,12 @@ describe('the selection detail editor', () => {
       cy.contains('li', /^\s*Water\s*$/).click();
       cy.get('#save-wp_include').click();
       cy.wait('@save');
+    });
+
+    it('labels the WikiProject input', () => {
+      cy.get('#row-wp_include').click();
+      cy.contains('label', 'WikiProjects to include').click();
+      cy.focused().should('have.id', 'edit-wp_include');
     });
 
     it('requires at least one included WikiProject', () => {
