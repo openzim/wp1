@@ -90,6 +90,26 @@ class LogicLogTest(BaseWpOneDbTest):
 
         self.assertEqual([base], logic_log.get_logs(self.redis, project=b"Sci"))
 
+    def test_get_logs_exact_namespace_and_action_exclude_colon_bleed(self):
+        target = _make_log(project=b"Sci", namespace=0, action=b"quality", article=b"X")
+        ns_bleed = _make_log(
+            project=b"A:0", namespace=1, action=b"importance", article=b"Y"
+        )
+        action_bleed = _make_log(
+            project=b"B", namespace=0, action=b"other:quality", article=b"Z"
+        )
+        for entry in (target, ns_bleed, action_bleed):
+            logic_log.insert_or_update(self.redis, entry)
+
+        self.assertEqual(
+            sorted([target, action_bleed]),
+            sorted(logic_log.get_logs(self.redis, namespace=0)),
+        )
+        self.assertEqual(
+            [target],
+            logic_log.get_logs(self.redis, action=b"quality"),
+        )
+
     def test_get_logs_skips_expired_key_between_scan_and_hgetall(self):
         expired = _make_log(article=b"Gone")
         kept = _make_log(article=b"StillHere")
