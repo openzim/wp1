@@ -93,7 +93,8 @@ class Builder(AbstractBuilder):
                 invalid_article_names.append(decoded_item)
                 if is_too_long:
                     errors.append("The list contained an item longer than 256 bytes")
-            else:
+            # MediaWiki treats underscores as spaces, so "_" is blank too.
+            elif article_name.replace("_", " ").strip():
                 valid_article_names.append(article_name)
         if forbidden_chars:
             errors.append(
