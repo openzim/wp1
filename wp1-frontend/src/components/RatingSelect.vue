@@ -131,10 +131,9 @@ export default {
           import.meta.env.VITE_API_URL
         }/projects/${requestedProjectId}/category_links/sorted`
       );
-      if (!response.ok) {
-        return;
-      }
-      const links = await response.json();
+      // A failed lookup (e.g. an unknown project) has no classes to offer, so
+      // the previous project's options must not linger.
+      const links = response.ok ? await response.json() : {};
       // The project may have changed while this request was in flight.
       if (this.projectId !== requestedProjectId) {
         return;
