@@ -79,6 +79,14 @@ describe('the new selection page', () => {
       cy.contains('Please provide a selection name.');
     });
 
+    it('announces validation errors to screen readers', () => {
+      cy.get('#saveListButton').click();
+      cy.get('#invalid_articles [role="alert"]').should(
+        'contain',
+        'Please provide a selection name.'
+      );
+    });
+
     it('validates the articles before saving', () => {
       cy.get('#name-input').type('List Name');
       cy.get('#saveListButton').click();
@@ -190,11 +198,23 @@ describe('the new selection page', () => {
         cy.get('#query').should('have.value', 'SELECT ?item');
       });
 
+      it('labels the Wikidata Query URL input', () => {
+        cy.get('#toggleUpdateQuery').click();
+        cy.get('#updateQueryInput').should(
+          'have.attr',
+          'aria-label',
+          'Wikidata Query URL'
+        );
+      });
+
       it('shows an error for a non-Wikidata URL', () => {
         cy.get('#toggleUpdateQuery').click();
         cy.get('#updateQueryInput').type('https://example.com/#foo');
         cy.get('#updateQuery').click();
-        cy.contains('Could not extract a SPARQL query');
+        cy.get('[role="alert"]').should(
+          'contain',
+          'Could not extract a SPARQL query'
+        );
       });
     });
 
@@ -215,6 +235,13 @@ describe('the new selection page', () => {
         cy.get('#include-projects').contains('Water');
         cy.get('#include-projects button').first().click();
         cy.get('#include-projects').should('not.exist');
+      });
+
+      it('labels the include and exclude inputs', () => {
+        cy.contains('label', 'WikiProjects to include').click();
+        cy.focused().should('have.id', 'include-input');
+        cy.contains('label', 'WikiProjects to exclude').click();
+        cy.focused().should('have.id', 'exclude-input');
       });
 
       it('requires at least one included project', () => {
@@ -341,6 +368,12 @@ describe('the new WikiProject query selection page', () => {
     cy.get('#name-input').type('No project');
     cy.get('#saveListButton').click();
     cy.contains('Please choose a WikiProject.');
+  });
+
+  it('labels the WikiProject input', () => {
+    cy.get('button[aria-label="Remove Alien"]').click();
+    cy.get('#query-wikiproject label').click();
+    cy.focused().should('have.id', 'query-wikiproject-input');
   });
 
   it('saves the WikiProject and filters', () => {

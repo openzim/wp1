@@ -1,7 +1,9 @@
 <template>
   <div class="flex flex-col gap-3.5">
     <div id="query-wikiproject">
-      <label class="mb-1 block text-xs font-medium text-ink-2"
+      <label
+        for="query-wikiproject-input"
+        class="mb-1 block text-xs font-medium text-ink-2"
         >WikiProject</label
       >
       <div v-if="modelValue.wikiproject" class="flex flex-wrap gap-1.5">
@@ -19,7 +21,11 @@
           </button>
         </span>
       </div>
-      <ProjectAutocomplete v-else @select="setProject" />
+      <ProjectAutocomplete
+        v-else
+        input-id="query-wikiproject-input"
+        @select="setProject"
+      />
     </div>
     <div class="grid gap-3.5 sm:grid-cols-3">
       <div>

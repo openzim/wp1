@@ -119,7 +119,9 @@
           />
         </div>
 
-        <div v-if="errors" class="text-[13px] text-danger">{{ errors }}</div>
+        <div v-if="errors" role="alert" class="text-[13px] text-danger">
+          {{ errors }}
+        </div>
       </div>
 
       <div
