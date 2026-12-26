@@ -131,10 +131,15 @@ export default {
           import.meta.env.VITE_API_URL
         }/projects/${requestedProjectId}/category_links/sorted`
       );
-      if (!response.ok || this.projectId !== requestedProjectId) {
+      if (!response.ok) {
         return;
       }
-      this.categoryLinks = await response.json();
+      const links = await response.json();
+      // The project may have changed while this request was in flight.
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
+      this.categoryLinks = links;
     },
     onSelectChange: function () {
       const quality = this.$refs.qualitySelect.value;
