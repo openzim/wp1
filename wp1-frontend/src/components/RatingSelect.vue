@@ -11,10 +11,17 @@
         ref="qualitySelect"
       >
         <option
+          v-if="categoryLinks.quality"
+          value=""
+          :selected="effectiveQuality == ''"
+        >
+          None Selected
+        </option>
+        <option
           v-for="(item, key) in categoryLinks.quality"
           :value="key"
           v-bind:key="key"
-          :selected="selectedQuality == key"
+          :selected="effectiveQuality == key"
         >
           {{ item.text ? item.text : item }}
         </option>
@@ -29,10 +36,17 @@
         ref="importanceSelect"
       >
         <option
+          v-if="categoryLinks.importance"
+          value=""
+          :selected="effectiveImportance == ''"
+        >
+          None Selected
+        </option>
+        <option
           v-for="(item, key) in categoryLinks.importance"
           :value="key"
           v-bind:key="key"
-          :selected="selectedImportance == key"
+          :selected="effectiveImportance == key"
         >
           {{ item.text ? item.text : item }}
         </option>
@@ -60,10 +74,34 @@ export default {
     selectedImportance: function () {
       return this.initialImportance || '';
     },
+    effectiveQuality: function () {
+      return this.effectiveSelection(
+        this.categoryLinks.quality,
+        this.selectedQuality
+      );
+    },
+    effectiveImportance: function () {
+      return this.effectiveSelection(
+        this.categoryLinks.importance,
+        this.selectedImportance
+      );
+    },
   },
   watch: {
     projectId: async function () {
+      const requestedProjectId = this.projectId;
       await this.getCategoryLinks();
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
+      await this.$nextTick();
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
+      if (this.$refs.qualitySelect && this.$refs.importanceSelect) {
+        this.$refs.qualitySelect.value = this.effectiveQuality;
+        this.$refs.importanceSelect.value = this.effectiveImportance;
+      }
       this.onSelectChange();
     },
     $route: function (to) {
@@ -73,19 +111,30 @@ export default {
     },
   },
   methods: {
+    effectiveSelection: function (optionsMap, selected) {
+      if (
+        optionsMap &&
+        Object.prototype.hasOwnProperty.call(optionsMap, selected)
+      ) {
+        return selected;
+      }
+      return '';
+    },
     getCategoryLinks: async function () {
-      if (!this.projectId) {
+      const requestedProjectId = this.projectId;
+      if (!requestedProjectId) {
+        this.categoryLinks = {};
         return;
       }
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/projects/${
-          this.projectId
-        }/category_links/sorted`
+        `${
+          import.meta.env.VITE_API_URL
+        }/projects/${requestedProjectId}/category_links/sorted`
       );
-      const links = await response.json();
-      links.quality[''] = 'None Selected';
-      links.importance[''] = 'None Selected';
-      this.categoryLinks = links;
+      if (!response.ok || this.projectId !== requestedProjectId) {
+        return;
+      }
+      this.categoryLinks = await response.json();
     },
     onSelectChange: function () {
       const quality = this.$refs.qualitySelect.value;
