@@ -465,6 +465,181 @@ class ZimFarmTest(BaseWpOneDbTest):
         ZIMFARM_USER="test_user",
         ZIMFARM_PASSWORD="test_pass",
     )
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_generate_local_access_token_refresh_401_falls_back(
+        self, mock_get_url, mock_requests
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 401
+        auth_response = MagicMock()
+        auth_response.status_code = 200
+        auth_response.json.return_value = {
+            "access_token": "fresh_token_789",
+            "refresh_token": "fresh_refresh_789",
+            "expires_time": "2023-01-01T14:00:00Z",
+        }
+        mock_requests.post.side_effect = [refresh_response, auth_response]
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+        provider._refresh_token = "expired_refresh_token"
+        provider._generate_local_access_token()
+
+        self.assertEqual(provider._access_token, "fresh_token_789")
+        self.assertEqual(provider._refresh_token, "fresh_refresh_789")
+        self.assertEqual(mock_requests.post.call_count, 2)
+        self.assertEqual(
+            mock_requests.post.call_args_list[0].args[0],
+            "https://fake.farm/v2/auth/refresh",
+        )
+        self.assertEqual(
+            mock_requests.post.call_args_list[1].args[0],
+            "https://fake.farm/v2/auth/authorize",
+        )
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_generate_local_access_token_refresh_401_authorize_fails(
+        self, mock_get_url, mock_requests
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 401
+        auth_response = MagicMock()
+        auth_response.status_code = 401
+        auth_response.raise_for_status.side_effect = requests.exceptions.HTTPError
+        mock_requests.post.side_effect = [refresh_response, auth_response]
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+        provider._refresh_token = "expired_refresh_token"
+
+        with self.assertRaises(ZimFarmError):
+            provider._generate_local_access_token()
+
+        self.assertIsNone(provider._refresh_token)
+        self.assertEqual(mock_requests.post.call_count, 2)
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_generate_local_access_token_refresh_500_no_fallback(
+        self, mock_get_url, mock_requests
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 500
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
+        mock_requests.post.return_value = refresh_response
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+        provider._refresh_token = "valid_refresh_token"
+
+        with self.assertRaises(ZimFarmError):
+            provider._generate_local_access_token()
+
+        self.assertEqual(provider._refresh_token, "valid_refresh_token")
+        mock_requests.post.assert_called_once()
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
+    @patch("wp1.zimfarm.naive_utcnow")
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_get_access_token_invalidates_on_refresh_401_auth_failure(
+        self, mock_get_url, mock_requests, mock_naive_utcnow
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+        mock_naive_utcnow.return_value = datetime.datetime(
+            2023, 1, 1, 12, 0, 0, tzinfo=None
+        )
+
+        redis = MagicMock()
+        redis.hgetall.return_value = {
+            "access_token": "old_token",
+            "refresh_token": "expired_refresh",
+            "expires_at": "2023-01-01T11:50:00Z",
+        }
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 401
+        auth_response = MagicMock()
+        auth_response.status_code = 500
+        auth_response.raise_for_status.side_effect = requests.exceptions.HTTPError
+        mock_requests.post.side_effect = [refresh_response, auth_response]
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+
+        with self.assertRaises(ZimFarmError):
+            provider.get_access_token(redis)
+
+        redis.delete.assert_called_once_with("zimfarm.auth")
+        redis.hset.assert_not_called()
+        self.assertIsNone(provider._access_token)
+        self.assertIsNone(provider._refresh_token)
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
+    @patch("wp1.zimfarm.naive_utcnow")
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_get_access_token_keeps_redis_on_refresh_500(
+        self, mock_get_url, mock_requests, mock_naive_utcnow
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+        mock_naive_utcnow.return_value = datetime.datetime(
+            2023, 1, 1, 12, 0, 0, tzinfo=None
+        )
+
+        redis = MagicMock()
+        redis.hgetall.return_value = {
+            "access_token": "old_token",
+            "refresh_token": "existing_refresh",
+            "expires_at": "2023-01-01T11:50:00Z",
+        }
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 500
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
+        mock_requests.post.return_value = refresh_response
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+
+        with self.assertRaises(ZimFarmError):
+            provider.get_access_token(redis)
+
+        redis.delete.assert_not_called()
+        redis.hset.assert_not_called()
+        self.assertEqual(provider._refresh_token, "existing_refresh")
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
     @patch("wp1.zimfarm.naive_utcnow")
     def test_token_provider_get_access_token_not_expired(self, mock_naive_utcnow):
         mock_naive_utcnow.return_value = datetime.datetime(
