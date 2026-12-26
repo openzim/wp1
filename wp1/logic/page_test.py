@@ -276,6 +276,42 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         self.assertEqual(b"Destination_Article", move_data["dest_title"])
         self.assertEqual(datetime(2023, 3, 15, 14, 23, 0), move_data["timestamp_dt"])
 
+    def test_get_redirect_from_db_ignores_interwiki_redirect(self):
+        with self.wikidb.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO page (page_id, page_namespace, page_title, page_touched)
+                VALUES (202, 0, 'Some_Moved_Article', '20230315142300')
+            """)
+            cursor.execute("""
+                INSERT INTO redirect (rd_from, rd_namespace, rd_title, rd_interwiki)
+                VALUES (202, 0, 'Destination_Article', 'wikt')
+            """)
+        self.wikidb.commit()
+
+        move_data = logic_page._get_redirects_from_db(
+            self.wikidb, 0, b"Some Moved Article", datetime(2022, 1, 1)
+        )
+        self.assertIsNone(move_data)
+
+    def test_get_redirect_from_db_empty_interwiki(self):
+        with self.wikidb.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO page (page_id, page_namespace, page_title, page_touched)
+                VALUES (203, 0, 'Some_Moved_Article', '20230315142300')
+            """)
+            cursor.execute("""
+                INSERT INTO redirect (rd_from, rd_namespace, rd_title, rd_interwiki)
+                VALUES (203, 0, 'Destination_Article', '')
+            """)
+        self.wikidb.commit()
+
+        move_data = logic_page._get_redirects_from_db(
+            self.wikidb, 0, b"Some Moved Article", datetime(2022, 1, 1)
+        )
+        self.assertIsNotNone(move_data)
+        self.assertEqual(0, move_data["dest_ns"])
+        self.assertEqual(b"Destination_Article", move_data["dest_title"])
+
 
 class LogicPageMoveDbTest(BaseWpOneDbTest):
 

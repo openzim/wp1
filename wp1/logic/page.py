@@ -99,6 +99,7 @@ def _get_redirects_from_db(wikidb, namespace, title, timestamp_dt):
         JOIN redirect ON page_id = rd_from AND
              page_title = %(title)s AND page_namespace = %(namespace)s
         WHERE page_touched > %(timestamp)s
+          AND (rd_interwiki IS NULL OR rd_interwiki = '')
     """,
             args_dict,
         )
