@@ -1,8 +1,10 @@
 from datetime import datetime
 import logging
 import urllib.parse
+from typing import cast
 
 import attr
+from pymysql.connections import Connection
 
 from wp1.constants import TS_FORMAT, FRONTEND_WIKI_BASE
 import wp1.logic.util as logic_util
@@ -14,39 +16,43 @@ logger = logging.getLogger(__name__)
 class Rating:
     table_name = "ratings"
 
-    r_project = attr.ib()
-    r_namespace = attr.ib()
-    r_article = attr.ib()
-    r_score = attr.ib(default=0)
-    r_quality = attr.ib(default=None)
-    r_quality_timestamp = attr.ib(default=None)
-    r_importance = attr.ib(default=None)
-    r_importance_timestamp = attr.ib(default=None)
+    r_project: bytes = attr.ib()
+    r_namespace: int = attr.ib()
+    r_article: bytes = attr.ib()
+    r_score: int = attr.ib(default=0)
+    r_quality: bytes | None = attr.ib(default=None)
+    r_quality_timestamp: bytes | None = attr.ib(default=None)
+    r_importance: bytes | None = attr.ib(default=None)
+    r_importance_timestamp: bytes | None = attr.ib(default=None)
 
     # The timestamp parsed into a datetime.datetime object.
     @property
-    def quality_timestamp_dt(self):
-        return datetime.strptime(self.r_quality_timestamp.decode("utf-8"), TS_FORMAT)
+    def quality_timestamp_dt(self) -> datetime:
+        return datetime.strptime(
+            cast(bytes, self.r_quality_timestamp).decode("utf-8"), TS_FORMAT
+        )
 
     @property
-    def importance_timestamp_dt(self):
-        return datetime.strptime(self.r_importance_timestamp.decode("utf-8"), TS_FORMAT)
+    def importance_timestamp_dt(self) -> datetime:
+        return datetime.strptime(
+            cast(bytes, self.r_importance_timestamp).decode("utf-8"), TS_FORMAT
+        )
 
-    def set_quality_timestamp_dt(self, dt):
+    def set_quality_timestamp_dt(self, dt: datetime | None) -> None:
         """Sets the quality_timestamp field using a datetime.datetime object"""
         if dt is None:
             logger.warning("Attempt to set rating quality_timestamp to None ignored")
             return
         self.r_quality_timestamp = dt.strftime(TS_FORMAT).encode("utf-8")
 
-    def set_importance_timestamp_dt(self, dt):
+    def set_importance_timestamp_dt(self, dt: datetime | None) -> None:
         """Sets the quality_timestamp field using a datetime.datetime object"""
         if dt is None:
             logger.warning("Attempt to set rating importance_timestamp to None ignored")
             return
         self.r_importance_timestamp = dt.strftime(TS_FORMAT).encode("utf-8")
 
-    def _get_namespace_prefix(self, wp10db, ns=None):
+    def _get_namespace_prefix(self, wp10db: Connection, ns: int | None = None) -> str:
         if ns is None:
             ns = self.r_namespace
         namespace_prefix = ""
@@ -55,7 +61,7 @@ class Rating:
             namespace_prefix = base_prefix.decode("utf-8") + ":"
         return namespace_prefix
 
-    def _make_article_link(self, wp10db, article_name):
+    def _make_article_link(self, wp10db: Connection, article_name: str) -> str:
         namespace_prefix = self._get_namespace_prefix(wp10db)
 
         return "%sindex.php?title=%s%s" % (
@@ -64,7 +70,7 @@ class Rating:
             urllib.parse.quote(article_name),
         )
 
-    def _make_article_talk_link(self, wp10db, article_name):
+    def _make_article_talk_link(self, wp10db: Connection, article_name: str) -> str:
         namespace_prefix = self._get_namespace_prefix(wp10db, self.r_namespace + 1)
 
         return "%sindex.php?title=%s%s" % (
@@ -73,10 +79,10 @@ class Rating:
             urllib.parse.quote(article_name),
         )
 
-    def _make_article_history_link(self, wp10db, article_name):
+    def _make_article_history_link(self, wp10db: Connection, article_name: str) -> str:
         return "%s&action=history" % self._make_article_link(wp10db, article_name)
 
-    def to_web_dict(self, wp10db):
+    def to_web_dict(self, wp10db: Connection) -> dict[str, str | None]:
         namespace_prefix = self._get_namespace_prefix(wp10db)
         talk_prefix = self._get_namespace_prefix(wp10db, self.r_namespace + 1)
         article_name = self.r_article.decode("utf-8").replace("_", " ")
@@ -88,13 +94,13 @@ class Rating:
             "article_history_link": self._make_article_history_link(
                 wp10db, article_name
             ),
-            "quality": self.r_quality.decode("utf-8"),
+            "quality": cast(bytes, self.r_quality).decode("utf-8"),
             "quality_updated": (
                 self.r_quality_timestamp.decode("utf-8")
                 if self.r_quality_timestamp
                 else None
             ),
-            "importance": self.r_importance.decode("utf-8"),
+            "importance": cast(bytes, self.r_importance).decode("utf-8"),
             "importance_updated": (
                 self.r_importance_timestamp.decode("utf-8")
                 if self.r_importance_timestamp
