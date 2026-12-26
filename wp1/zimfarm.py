@@ -155,7 +155,13 @@ class ZimfarmClientTokenProvider:
                 timeout=REQUESTS_TIMEOUT,
                 headers={"User-Agent": WP1_USER_AGENT},
             )
-        else:
+            if response.status_code == 401:
+                logger.warning(
+                    "Zimfarm rejected the refresh token, re-authorizing with credentials"
+                )
+                self._refresh_token = None
+
+        if not self._refresh_token:
             logger.debug(
                 "Requesting auth token from %s with username/password",
                 get_zimfarm_url(),
@@ -213,7 +219,13 @@ class ZimfarmClientTokenProvider:
             if self._settings.ZIMFARM_AUTH_MODE == "oauth":
                 self._generate_oauth_access_token()
             elif self._settings.ZIMFARM_AUTH_MODE == "local":
-                self._generate_local_access_token()
+                had_refresh_token = bool(self._refresh_token)
+                try:
+                    self._generate_local_access_token()
+                except ZimFarmError:
+                    if had_refresh_token and not self._refresh_token:
+                        self.invalidate(redis)
+                    raise
 
             if self._access_token:
                 store_zimfarm_token(
