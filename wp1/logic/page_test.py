@@ -293,6 +293,36 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         )
         self.assertIsNone(move_data)
 
+    @patch("wp1.logic.api.page.site")
+    def test_get_move_data_ignores_interwiki_redirect(self, patched_site):
+        patched_site.api.return_value = {
+            "query": {
+                "redirects": [
+                    {
+                        "from": "Some Moved Article",
+                        "to": "wikt:Destination Article",
+                        "tointerwiki": "wikt",
+                    }
+                ],
+                "interwiki": [{"title": "wikt:Destination Article", "iw": "wikt"}],
+            }
+        }
+        with self.wikidb.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO page (page_id, page_namespace, page_title, page_touched)
+                VALUES (204, 0, 'Some_Moved_Article', '20230315142300')
+            """)
+            cursor.execute("""
+                INSERT INTO redirect (rd_from, rd_namespace, rd_title, rd_interwiki)
+                VALUES (204, 0, 'Destination_Article', 'wikt')
+            """)
+        self.wikidb.commit()
+
+        move_data = logic_page.get_move_data(
+            self.wp10db, self.wikidb, 0, b"Some Moved Article", datetime(2022, 1, 1)
+        )
+        self.assertIsNone(move_data)
+
     def test_get_redirect_from_db_empty_interwiki(self):
         with self.wikidb.cursor() as cursor:
             cursor.execute("""
