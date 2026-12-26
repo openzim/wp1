@@ -146,6 +146,7 @@
                   id="updateQueryInput"
                   v-model="sparqlImportUrl"
                   type="text"
+                  aria-label="Wikidata Query URL"
                   class="wp1r-input h-8 flex-1 font-mono text-xs"
                   placeholder="https://query.wikidata.org/#%23Goats%0ASELECT…"
                 />
@@ -160,6 +161,7 @@
               </div>
               <p
                 v-if="sparqlImportError"
+                role="alert"
                 class="mb-0 mt-1.5 text-[13px] text-danger"
               >
                 Could not extract a SPARQL query from that URL. Make sure it is
@@ -191,13 +193,18 @@
             class="flex flex-col gap-3.5"
           >
             <div id="include-items">
-              <label class="mb-1 block text-xs font-medium text-ink-2"
+              <label
+                for="include-input"
+                class="mb-1 block text-xs font-medium text-ink-2"
                 >WikiProjects to include
                 <span class="ml-1 font-mono text-[11px] font-normal text-ink-4"
                   >at least one</span
                 ></label
               >
-              <ProjectAutocomplete @select="addProject(wpInclude, $event)" />
+              <ProjectAutocomplete
+                input-id="include-input"
+                @select="addProject(wpInclude, $event)"
+              />
               <div
                 v-if="wpInclude.length"
                 id="include-projects"
@@ -221,13 +228,18 @@
               </div>
             </div>
             <div id="exclude-items">
-              <label class="mb-1 block text-xs font-medium text-ink-2"
+              <label
+                for="exclude-input"
+                class="mb-1 block text-xs font-medium text-ink-2"
                 >WikiProjects to exclude
                 <span class="ml-1 font-mono text-[11px] font-normal text-ink-4"
                   >optional</span
                 ></label
               >
-              <ProjectAutocomplete @select="addProject(wpExclude, $event)" />
+              <ProjectAutocomplete
+                input-id="exclude-input"
+                @select="addProject(wpExclude, $event)"
+              />
               <div
                 v-if="wpExclude.length"
                 id="exclude-projects"
@@ -260,9 +272,12 @@
 
           <!-- Validation errors -->
           <div v-if="errors" id="invalid_articles">
-            <div class="text-[13px] text-danger">{{ errors }}</div>
+            <div role="alert" class="text-[13px] text-danger">
+              {{ errors }}
+            </div>
             <textarea
               v-if="invalidItems"
+              aria-label="Invalid article titles"
               class="wp1r-input mt-2 w-full !border-danger-border bg-danger-tint py-2 font-mono text-[13px]"
               rows="5"
               readonly

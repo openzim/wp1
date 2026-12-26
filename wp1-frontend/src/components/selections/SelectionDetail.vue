@@ -273,9 +273,14 @@
           :key="row.key"
           class="grid gap-3 border-b border-border-row-light bg-accent-tint px-[18px] py-3 sm:grid-cols-[180px_minmax(0,1fr)]"
         >
-          <div class="pt-[7px] text-[13px] font-medium text-ink-2">
+          <!-- The wpquery control is a group of inputs with their own labels. -->
+          <component
+            :is="row.control === 'wpquery' ? 'div' : 'label'"
+            :for="row.control === 'wpquery' ? null : 'edit-' + row.key"
+            class="pt-[7px] text-[13px] font-medium text-ink-2"
+          >
             {{ row.label }}
-          </div>
+          </component>
           <div class="flex min-w-0 flex-col gap-2">
             <textarea
               v-if="row.control === 'textarea'"
@@ -302,7 +307,10 @@
               v-else-if="row.control === 'projects'"
               class="flex flex-col gap-2"
             >
-              <ProjectAutocomplete @select="addDraftProject" />
+              <ProjectAutocomplete
+                :input-id="'edit-' + row.key"
+                @select="addDraftProject"
+              />
               <div v-if="draftList.length" class="flex flex-wrap gap-1.5">
                 <span
                   v-for="(project, i) in draftList"
@@ -329,7 +337,11 @@
               v-model="draftQuery"
             />
 
-            <div v-if="fieldErrors" class="text-[13px] text-danger">
+            <div
+              v-if="fieldErrors"
+              role="alert"
+              class="text-[13px] text-danger"
+            >
               {{ fieldErrors }}
             </div>
             <div class="flex items-center gap-2">
