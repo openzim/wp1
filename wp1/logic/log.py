@@ -10,6 +10,27 @@ from wp1.redis_db import gen_redis_log_key
 # we convert it to this value while storing on Redis and back to None
 # when converting from Redis to python object
 REDIS_NULL = b"__redis__none__"
+REDIS_GLOB_CHARS = set(r"\*?[]")
+
+
+def _is_wildcard(value: int | str | bytes) -> bool:
+    return value in ("*", b"*")
+
+
+def _escape_redis_glob(value: int | str | bytes) -> str:
+    if isinstance(value, bytes):
+        text = value.decode("utf-8")
+    else:
+        text = str(value)
+    return "".join(f"\\{ch}" if ch in REDIS_GLOB_CHARS else ch for ch in text)
+
+
+def _to_bytes(value: str | bytes) -> bytes:
+    return value if isinstance(value, bytes) else value.encode("utf-8")
+
+
+def _key_filter(value: int | str | bytes) -> str:
+    return "*" if _is_wildcard(value) else _escape_redis_glob(value)
 
 
 def insert_or_update(redis: Redis, log: Log):
@@ -34,7 +55,7 @@ def get_logs(
     redis: Redis,
     *,
     project: str | bytes = "*",
-    namespace: str | bytes = "*",
+    namespace: int | str | bytes = "*",
     action: str | bytes = "*",
     article: str | bytes = "*",
     start_dt: datetime.datetime | None = None,
@@ -44,17 +65,26 @@ def get_logs(
     # written before it do not. A wildcard article already matches both
     # forms with no suffix; an exact article needs the ':*' to match dated
     # keys (legacy keys expire within 7 days of the transition).
-    exact_article = article not in ("*", b"*")
+    exact_article = not _is_wildcard(article)
     key = gen_redis_log_key(
-        project=project,
-        namespace=namespace,
-        action=action,
-        article=article,
+        project=_key_filter(project),
+        namespace=_key_filter(namespace),
+        action=_key_filter(action),
+        article=_key_filter(article),
         date="*" if exact_article else None,
     )
+    expected_project = None if _is_wildcard(project) else _to_bytes(project)
+    expected_namespace = None if _is_wildcard(namespace) else int(namespace)
+    expected_action = None if _is_wildcard(action) else _to_bytes(action)
+    expected_article = None if _is_wildcard(article) else _to_bytes(article)
+
     logs: list[Log] = []
     for log_key in redis.scan_iter(match=key, _type="HASH"):
         data = redis.hgetall(log_key)
+        # Skip keys that expired between scan_iter and hgetall.
+        if not data:
+            continue
+
         # convert the data according to the field types of the Log object
         log_dict = {
             k.decode("utf-8"): v if v != REDIS_NULL else None for k, v in data.items()
@@ -63,6 +93,16 @@ def get_logs(
             log_dict["l_namespace"] = int(log_dict["l_namespace"])
 
         log = Log(**log_dict)
+        # Exact checks prevent ':' in titles or fields from matching prefixes.
+        if expected_project is not None and log.l_project != expected_project:
+            continue
+        if expected_namespace is not None and log.l_namespace != expected_namespace:
+            continue
+        if expected_action is not None and log.l_action != expected_action:
+            continue
+        if expected_article is not None and log.l_article != expected_article:
+            continue
+
         # skip logs that are not newer than start_dt
         if start_dt is not None and log.timestamp_dt < start_dt:
             continue
