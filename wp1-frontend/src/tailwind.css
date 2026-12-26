@@ -55,12 +55,7 @@
   }
 
   .wp1r-navlink {
-    @apply relative whitespace-nowrap rounded px-[9px] py-[5px] text-sm;
-  }
-
-  .wp1r-navlink:focus-visible,
-  .wp1r a.wp1r-navlink:focus-visible {
-    z-index: 10;
+    @apply whitespace-nowrap rounded px-[9px] py-[5px] text-sm;
   }
 
   .wp1r a.wp1r-navlink,
@@ -85,6 +80,10 @@
   .wp1r :focus-visible {
     outline: 2px solid theme('colors.accent.DEFAULT');
     outline-offset: 2px;
+  }
+
+  .wp1r .wp1r-navlink:focus-visible {
+    outline-offset: -2px;
   }
 
   .wp1r input[type='checkbox'],

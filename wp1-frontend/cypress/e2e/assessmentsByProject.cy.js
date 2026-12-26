@@ -12,6 +12,18 @@ describe('the assessments by project page', () => {
     cy.get('main.main-content').should('exist');
   });
 
+  it('keeps the keyboard focus outline inside the scrolling navbar', () => {
+    cy.visit('/#/assessments');
+    cy.contains('header nav a', 'Manual Update').focus();
+    cy.press(Cypress.Keyboard.Keys.TAB);
+    cy.focused().should('have.text', 'Compare Projects').and(($link) => {
+      const style = getComputedStyle($link[0]);
+      const width = parseFloat(style.outlineWidth);
+      expect(width).to.be.greaterThan(0);
+      expect(width + parseFloat(style.outlineOffset)).to.be.at.most(0);
+    });
+  });
+
   it('lists the assessment numbers in a table', () => {
     cy.visit('/#/assessments');
 
