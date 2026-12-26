@@ -270,6 +270,43 @@ def latest_selection_article_count_for_builder(builder_id):
     )
 
 
+def _is_positive_int(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def _is_valid_scheduled_repetitions(scheduled_repetitions):
+    if not isinstance(scheduled_repetitions, dict):
+        return False
+    email = scheduled_repetitions.get("email")
+    return (
+        _is_positive_int(scheduled_repetitions.get("repetition_period_in_months"))
+        and _is_positive_int(scheduled_repetitions.get("number_of_repetitions"))
+        and (email is None or isinstance(email, str))
+    )
+
+
+def _validate_zim_request_data(data):
+    if not isinstance(data, dict):
+        return ["Request body must be a JSON object"]
+
+    error_messages = []
+    title = data.get("title")
+    desc = data.get("description")
+    long_desc = data.get("long_description")
+    flavour = data.get("flavour")
+
+    if not isinstance(title, str) or not title:
+        error_messages.append("Title is required for ZIM file")
+    if not isinstance(desc, str) or not desc:
+        error_messages.append("Description is required for ZIM file")
+    if long_desc is not None and not isinstance(long_desc, str):
+        error_messages.append("Long description must be a string")
+    if flavour is not None and not isinstance(flavour, str):
+        error_messages.append("Flavour must be a string")
+
+    return error_messages
+
+
 @builders.route("/<builder_id>/zim", methods=["POST"])
 @authenticate
 def create_zim_file_for_builder(builder_id):
@@ -277,35 +314,21 @@ def create_zim_file_for_builder(builder_id):
     wp10db = get_db("wp10db")
 
     user_id = flask.session["user"]["identity"]["sub"]
-    data = flask.request.get_json()
-    title = data.get("title")
-    desc = data.get("description")
+    data = flask.request.get_json(silent=True)
+    error_messages = _validate_zim_request_data(data)
+    if error_messages:
+        return flask.jsonify({"error_messages": error_messages}), 400
+
+    title = data["title"]
+    desc = data["description"]
     long_desc = data.get("long_description")
     flavour = data.get("flavour")
     scheduled_repetitions = data.get("scheduled_repetitions")
 
-    error_messages = []
-    if not title:
-        error_messages.append("Title is required for ZIM file")
-
-    if not desc:
-        error_messages.append("Description is required for ZIM file")
-
-    if error_messages:
-        return flask.jsonify({"error_messages": error_messages}), 400
-
-    if scheduled_repetitions not in (None, {}):
-        if not (
-            isinstance(scheduled_repetitions, dict)
-            and all(
-                k in scheduled_repetitions
-                for k in (
-                    "repetition_period_in_months",
-                    "number_of_repetitions",
-                )
-            )
-        ):
-            return "Invalid or missing fields in scheduled_repetitions", 400
+    if scheduled_repetitions not in (None, {}) and not _is_valid_scheduled_repetitions(
+        scheduled_repetitions
+    ):
+        return "Invalid or missing fields in scheduled_repetitions", 400
 
     # Set scheduled_repetitions to None if it's an empty dict
     if scheduled_repetitions == {}:
