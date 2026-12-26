@@ -91,6 +91,14 @@ describe('<RatingSelect />', () => {
     });
   });
 
+  it('places None Selected as the first option in both selects', () => {
+    mountRatingSelect({ projectId: 'Alien' });
+    cy.wait('@alienLinks');
+
+    qualitySelect().find('option').first().should('have.value', '');
+    importanceSelect().find('option').first().should('have.value', '');
+  });
+
   it('loads classes and emits when a project is chosen later', () => {
     mountRatingSelect().then(({ wrapper }) =>
       wrapper.setProps({ projectId: 'Alien' })
@@ -98,6 +106,88 @@ describe('<RatingSelect />', () => {
     cy.wait('@alienLinks');
 
     qualitySelect().should('not.be.disabled');
+    cy.get('@ratingSelect').should('have.been.calledOnceWith', {
+      quality: '',
+      importance: '',
+    });
+  });
+
+  it('resets unsupported classes to None Selected when switching projects while keeping supported ones', () => {
+    cy.fixture('category_links_sorted_alien.json').then((alienLinks) => {
+      cy.intercept('GET', '**/v1/projects/Biography/category_links/sorted', {
+        body: {
+          quality: {
+            'Book-Class': {
+              href: 'https://en.wikipedia.org/wiki/Book',
+              text: 'Book',
+            },
+            'FA-Class': alienLinks.quality['FA-Class'],
+          },
+          importance: {
+            'Core biography articles': {
+              href: 'https://en.wikipedia.org/wiki/Core',
+              text: 'Core biography articles',
+            },
+            'Top-Class': alienLinks.importance['Top-Class'],
+          },
+        },
+      }).as('bioLinks');
+    });
+
+    mountRatingSelect({
+      projectId: 'Biography',
+      initialQuality: 'FA-Class',
+      initialImportance: 'Core biography articles',
+    }).then(({ wrapper }) => {
+      cy.wait('@bioLinks');
+      qualitySelect().should('have.value', 'FA-Class');
+      importanceSelect().should('have.value', 'Core biography articles');
+      cy.then(() => wrapper.setProps({ projectId: 'Alien' }));
+    });
+
+    cy.wait('@alienLinks');
+    qualitySelect().should('have.value', 'FA-Class');
+    importanceSelect().should('have.value', '');
+    cy.get('@ratingSelect').should('have.been.calledWith', {
+      quality: 'FA-Class',
+      importance: '',
+    });
+  });
+
+  it('ignores stale category link responses when switching projects quickly', () => {
+    cy.fixture('category_links_sorted_alien.json').then((alienLinks) => {
+      cy.intercept('GET', '**/v1/projects/SlowProject/category_links/sorted', {
+        delay: 150,
+        body: {
+          quality: {
+            'Book-Class': {
+              href: 'https://en.wikipedia.org/wiki/Book',
+              text: 'Book',
+            },
+          },
+          importance: {
+            'Core biography articles': {
+              href: 'https://en.wikipedia.org/wiki/Core',
+              text: 'Core biography articles',
+            },
+          },
+        },
+      }).as('slowLinks');
+
+      cy.intercept('GET', '**/v1/projects/FastProject/category_links/sorted', {
+        body: alienLinks,
+      }).as('fastLinks');
+    });
+
+    mountRatingSelect({ projectId: 'SlowProject' }).then(({ wrapper }) =>
+      wrapper.setProps({ projectId: 'FastProject' })
+    );
+
+    cy.wait('@fastLinks');
+    cy.wait('@slowLinks');
+
+    qualitySelect().find('option').should('contain', 'FA');
+    qualitySelect().find('option').should('not.contain', 'Book');
     cy.get('@ratingSelect').should('have.been.calledOnceWith', {
       quality: '',
       importance: '',
