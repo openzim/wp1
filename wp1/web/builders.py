@@ -33,15 +33,35 @@ builders = flask.Blueprint("builders", __name__)
 
 logger = logging.getLogger(__name__)
 
+# Keyword arguments passed explicitly to Builder.validate(). They must not also
+# appear in the user-supplied params, which are splatted into the same call.
+_RESERVED_VALIDATE_PARAMS = frozenset(("project", "wp10db", "user_id", "builder_id"))
+
 
 def _create_or_update_builder(wp10db, data, builder_id=None):
-    list_name = data["name"]
-    project = data["project"]
-    model = data["model"]
-    params = data["params"]
-
-    if not list_name or not project or not model or not params:
+    if not isinstance(data, dict):
         return "Missing list_name or project or model or params", 400
+
+    list_name = data.get("name")
+    project = data.get("project")
+    model = data.get("model")
+    params = data.get("params")
+
+    if (
+        not list_name
+        or not isinstance(list_name, str)
+        or not project
+        or not isinstance(project, str)
+        or not model
+        or not isinstance(model, str)
+        or not isinstance(params, dict)
+        or not params
+    ):
+        return "Missing list_name or project or model or params", 400
+
+    reserved = sorted(_RESERVED_VALIDATE_PARAMS.intersection(params))
+    if reserved:
+        return "Reserved keys not allowed in params: %s" % ", ".join(reserved), 400
 
     try:
         builder_cls = logic_builder.get_builder_module_class(model)
@@ -101,7 +121,7 @@ def _create_or_update_builder(wp10db, data, builder_id=None):
 @authenticate
 def create_builder():
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data)
 
 
@@ -109,7 +129,7 @@ def create_builder():
 @authenticate
 def update_builder(builder_id):
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data, builder_id)
 
 

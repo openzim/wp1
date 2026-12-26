@@ -283,3 +283,36 @@ of text than an actual article name.",
         }
         actual = simple_builder_test.validate(**params)
         self.assertEqual(expected, actual)
+
+    def test_validate_missing_or_invalid_list(self):
+        simple_builder_test = SimpleBuilder()
+        self.assertEqual(([], [], ["Empty List"]), simple_builder_test.validate())
+        self.assertEqual(
+            ([], [], ["Empty List"]), simple_builder_test.validate(list=None)
+        )
+        for bad_list in ("Eiffel_Tower", 123, {"a": 1}, ["Valid", 123]):
+            with self.subTest(bad_list=bad_list):
+                self.assertEqual(
+                    ([], [], ["List parameter must be a list of strings"]),
+                    simple_builder_test.validate(list=bad_list),
+                )
+
+    def test_validate_long_article_url_strips_prefix_before_length_check(self):
+        simple_builder_test = SimpleBuilder()
+        valid_title = "A" * 245
+        too_long_title = "B" * 257
+        wiki_url = f"https://en.wikipedia.org/wiki/{valid_title}"
+        index_url = f"https://en.wikipedia.org/w/index.php?title={valid_title}"
+        too_long_url = f"https://en.wikipedia.org/wiki/{too_long_title}"
+
+        actual = simple_builder_test.validate(
+            list=[wiki_url, index_url, too_long_url], project="en.wikipedia.org"
+        )
+        self.assertEqual(
+            (
+                [valid_title, valid_title],
+                [too_long_url],
+                ["The list contained an item longer than 256 bytes"],
+            ),
+            actual,
+        )
