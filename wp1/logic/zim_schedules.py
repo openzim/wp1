@@ -41,6 +41,7 @@ def update_zim_schedule(wp10db: Connection, zim_schedule: ZimSchedule) -> bool:
     with wp10db.cursor() as cursor:
         cursor.execute(
             """UPDATE zim_schedules SET
+         s_rq_job_id = %(s_rq_job_id)s,
          s_last_updated_at = %(s_last_updated_at)s,
          s_interval = %(s_interval)s,
          s_remaining_generations = %(s_remaining_generations)s,
@@ -336,8 +337,9 @@ def schedule_future_zimfile_generations(
     """
 
     required_keys = {"repetition_period_in_months", "number_of_repetitions"}
-    has_min_required_keys = required_keys <= scheduled_repetitions.keys()
-    if not isinstance(scheduled_repetitions, dict) or not has_min_required_keys:
+    if not isinstance(scheduled_repetitions, dict) or not (
+        required_keys <= scheduled_repetitions.keys()
+    ):
         raise ValueError(
             f"scheduled_repetitions must be a dict containing {required_keys}"
         )

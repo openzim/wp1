@@ -1647,6 +1647,44 @@ class BuilderTest(BaseWpOneDbTest):
         mock_cancel_job.assert_called_once_with(ANY, "rq_job_456")
         mock_delete_schedule.assert_called_once_with(ANY, builder_id)
 
+    @patch("wp1.logic.builder.queues.cancel_scheduled_job")
+    @patch("wp1.logic.builder.zimfarm.delete_zimfarm_schedule_by_builder_id")
+    @patch("wp1.logic.builder.logic_selection.delete_keys_from_storage")
+    def test_delete_builder_cancels_all_scheduled_jobs(
+        self, mock_delete_keys, mock_delete_schedule, mock_cancel_job
+    ):
+        builder_id = self._insert_builder()
+        mock_delete_keys.return_value = True
+        mock_cancel_job.side_effect = [True, False]
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                """INSERT INTO zim_schedules (s_id, s_builder_id, s_rq_job_id, s_last_updated_at)
+             VALUES (%s, %s, %s, %s), (%s, %s, %s, %s)
+          """,
+                (
+                    b"schedule_1",
+                    builder_id,
+                    b"rq_job_1",
+                    b"20191225044444",
+                    b"schedule_2",
+                    builder_id,
+                    b"rq_job_2",
+                    b"20191226044444",
+                ),
+            )
+        self.wp10db.commit()
+
+        actual = logic_builder.delete_builder(self.wp10db, 1234, builder_id)
+
+        self.assertTrue(actual["db_delete_success"])
+        self.assertFalse(actual["rq_cancel_success"])
+        self.assertCountEqual(
+            [call[0][1] for call in mock_cancel_job.call_args_list],
+            ["rq_job_1", "rq_job_2"],
+        )
+        mock_delete_schedule.assert_called_once_with(ANY, builder_id)
+
     def test_latest_selections_with_errors(self):
         builder_id = self._insert_builder(current_version=2)
         self._insert_selection(
