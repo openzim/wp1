@@ -474,6 +474,7 @@ class ZimFarmTest(BaseWpOneDbTest):
 
         refresh_response = MagicMock()
         refresh_response.status_code = 401
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
         auth_response = MagicMock()
         auth_response.status_code = 200
         auth_response.json.return_value = {
@@ -514,6 +515,7 @@ class ZimFarmTest(BaseWpOneDbTest):
 
         refresh_response = MagicMock()
         refresh_response.status_code = 401
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
         auth_response = MagicMock()
         auth_response.status_code = 401
         auth_response.raise_for_status.side_effect = requests.exceptions.HTTPError
@@ -581,6 +583,7 @@ class ZimFarmTest(BaseWpOneDbTest):
 
         refresh_response = MagicMock()
         refresh_response.status_code = 401
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
         auth_response = MagicMock()
         auth_response.status_code = 500
         auth_response.raise_for_status.side_effect = requests.exceptions.HTTPError
@@ -634,6 +637,56 @@ class ZimFarmTest(BaseWpOneDbTest):
         redis.delete.assert_not_called()
         redis.hset.assert_not_called()
         self.assertEqual(provider._refresh_token, "existing_refresh")
+
+    @override_settings(
+        ZIMFARM_AUTH_MODE="local",
+        ZIMFARM_USER="test_user",
+        ZIMFARM_PASSWORD="test_pass",
+    )
+    @patch("wp1.zimfarm.naive_utcnow")
+    @patch("wp1.zimfarm.requests")
+    @patch("wp1.zimfarm.get_zimfarm_url")
+    def test_token_provider_get_access_token_stores_new_token_after_refresh_401(
+        self, mock_get_url, mock_requests, mock_naive_utcnow
+    ):
+        mock_get_url.return_value = "https://fake.farm/v2"
+        mock_naive_utcnow.return_value = datetime.datetime(
+            2023, 1, 1, 12, 0, 0, tzinfo=None
+        )
+
+        redis = MagicMock()
+        redis.hgetall.return_value = {
+            "access_token": "old_token",
+            "refresh_token": "consumed_refresh",
+            "expires_at": "2023-01-01T11:50:00Z",
+        }
+
+        refresh_response = MagicMock()
+        refresh_response.status_code = 401
+        refresh_response.raise_for_status.side_effect = requests.exceptions.HTTPError
+        auth_response = MagicMock()
+        auth_response.status_code = 200
+        auth_response.json.return_value = {
+            "access_token": "fresh_token_789",
+            "refresh_token": "fresh_refresh_789",
+            "expires_time": "2023-01-01T14:00:00Z",
+        }
+        mock_requests.post.side_effect = [refresh_response, auth_response]
+        mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
+
+        provider = ZimfarmClientTokenProvider()
+        token = provider.get_access_token(redis)
+
+        self.assertEqual(token, "fresh_token_789")
+        redis.delete.assert_not_called()
+        redis.hset.assert_called_once_with(
+            "zimfarm.auth",
+            mapping={
+                "access_token": "fresh_token_789",
+                "refresh_token": "fresh_refresh_789",
+                "expires_at": "2023-01-01T14:00:00",
+            },
+        )
 
     @override_settings(
         ZIMFARM_AUTH_MODE="local",
