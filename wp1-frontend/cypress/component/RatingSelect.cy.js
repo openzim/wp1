@@ -155,42 +155,68 @@ describe('<RatingSelect />', () => {
   });
 
   it('ignores stale category link responses when switching projects quickly', () => {
-    cy.fixture('category_links_sorted_alien.json').then((alienLinks) => {
-      cy.intercept('GET', '**/v1/projects/SlowProject/category_links/sorted', {
-        delay: 150,
-        body: {
-          quality: {
-            'Book-Class': {
-              href: 'https://en.wikipedia.org/wiki/Book',
-              text: 'Book',
-            },
-          },
-          importance: {
-            'Core biography articles': {
-              href: 'https://en.wikipedia.org/wiki/Core',
-              text: 'Core biography articles',
-            },
-          },
+    const slowLinks = {
+      quality: {
+        'Book-Class': {
+          href: 'https://en.wikipedia.org/wiki/Book',
+          text: 'Book',
         },
-      }).as('slowLinks');
-
-      cy.intercept('GET', '**/v1/projects/FastProject/category_links/sorted', {
-        body: alienLinks,
-      }).as('fastLinks');
+      },
+      importance: {
+        'Core biography articles': {
+          href: 'https://en.wikipedia.org/wiki/Core',
+          text: 'Core biography articles',
+        },
+      },
+    };
+    // SlowProject's response arrives at once, but reading its body blocks
+    // until the test releases it, after the switch to Alien has finished.
+    let releaseSlowBody;
+    let markSlowBodyRequested;
+    const slowBodyRequested = new Promise((resolve) => {
+      markSlowBodyRequested = resolve;
     });
 
-    mountRatingSelect({ projectId: 'SlowProject' }).then(({ wrapper }) =>
-      wrapper.setProps({ projectId: 'FastProject' })
-    );
+    mountRatingSelect().then(({ wrapper }) => {
+      cy.window().then((win) => {
+        const realFetch = win.fetch.bind(win);
+        cy.stub(win, 'fetch').callsFake((url, ...args) => {
+          if (!String(url).includes('/projects/SlowProject/')) {
+            return realFetch(url, ...args);
+          }
+          return Promise.resolve({
+            ok: true,
+            json: () => {
+              markSlowBodyRequested();
+              return new Promise((resolve) => {
+                releaseSlowBody = () => resolve(slowLinks);
+              });
+            },
+          });
+        });
+      });
+      cy.then(() => wrapper.setProps({ projectId: 'SlowProject' }));
+      cy.wrap(slowBodyRequested);
+      cy.then(() => wrapper.setProps({ projectId: 'Alien' }));
+    });
 
-    cy.wait('@fastLinks');
-    cy.wait('@slowLinks');
-
+    cy.wait('@alienLinks');
     qualitySelect().find('option').should('contain', 'FA');
-    qualitySelect().find('option').should('not.contain', 'Book');
     cy.get('@ratingSelect').should('have.been.calledOnceWith', {
       quality: '',
       importance: '',
     });
+
+    // Let the stale body resolve, and every promise continuation run, before
+    // checking that it changed nothing.
+    cy.then(() => {
+      releaseSlowBody();
+      return new Cypress.Promise((resolve) => setTimeout(resolve, 0));
+    });
+    qualitySelect()
+      .find('option')
+      .should('contain', 'FA')
+      .and('not.contain', 'Book');
+    cy.get('@ratingSelect').should('have.been.calledOnce');
   });
 });
