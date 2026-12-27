@@ -187,5 +187,102 @@ describe('the compare projects page', () => {
       cy.url().should('not.include', 'page=2');
       cy.get('#page-input').should('have.value', '1');
     });
+
+    it('resets unsupported filters to None Selected when switching Project A or Project B', () => {
+      cy.fixture('category_links_sorted_alien.json').then((alienLinks) => {
+        const customLinks = {
+          quality: {
+            'Book-Class': {
+              href: 'https://en.wikipedia.org/wiki/Book',
+              text: 'Book',
+            },
+            'FA-Class': alienLinks.quality['FA-Class'],
+          },
+          importance: {
+            'Core biography articles': {
+              href: 'https://en.wikipedia.org/wiki/Core',
+              text: 'Core biography articles',
+            },
+            'Top-Class': alienLinks.importance['Top-Class'],
+          },
+        };
+        cy.intercept('v1/projects/Alien/category_links/sorted', customLinks).as(
+          'alienCustomLinks'
+        );
+        cy.intercept(
+          'v1/projects/Aesthetics/category_links/sorted',
+          customLinks
+        ).as('aestheticsCustomLinks');
+
+        cy.intercept('v1/projects/Water/category_links/sorted', {
+          body: alienLinks,
+        }).as('waterLinks');
+      });
+
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        const paired = {
+          ...articles,
+          articles: articles.articles.map((article) => [article, article]),
+        };
+        cy.intercept(
+          {
+            pathname: '**/v1/projects/Alien/articles',
+            query: {
+              quality: 'FA-Class',
+              importance: 'Core biography articles',
+              qualityB: 'Book-Class',
+              projectB: 'Aesthetics',
+            },
+          },
+          paired
+        ).as('initialCompare');
+        cy.intercept(
+          {
+            pathname: '**/v1/projects/Water/articles',
+            query: {
+              quality: 'FA-Class',
+              qualityB: 'Book-Class',
+              projectB: 'Aesthetics',
+            },
+          },
+          paired
+        ).as('waterCompare');
+        cy.intercept(
+          {
+            pathname: '**/v1/projects/Water/articles',
+            query: {
+              quality: 'FA-Class',
+              projectB: 'Water',
+            },
+          },
+          paired
+        ).as('waterWaterCompare');
+      });
+
+      cy.visit(
+        '/#/compare/Alien/Aesthetics?quality=FA-Class&importance=Core+biography+articles&qualityB=Book-Class'
+      );
+      cy.wait(['@alienCustomLinks', '@aestheticsCustomLinks']);
+      cy.wait('@initialCompare');
+
+      cy.get('input.search').eq(0).clear().type('Water');
+      cy.contains('.results:visible .result', /^Water$/).click();
+      cy.wait('@waterLinks');
+      cy.wait('@waterCompare');
+
+      cy.get('select').eq(0).should('have.value', 'FA-Class');
+      cy.get('select').eq(1).should('have.value', '');
+      cy.url().should('include', 'quality=FA-Class');
+      cy.url().should('not.include', 'importance=Core');
+      cy.url().should('not.include', 'importance=High-Class');
+
+      cy.get('input.search').eq(1).clear().type('Water');
+      cy.contains('.results:visible .result', /^Water$/).click();
+      cy.wait('@waterWaterCompare');
+
+      cy.get('select').eq(2).should('have.value', '');
+      cy.url().should('not.include', 'qualityB=Book-Class');
+      cy.url().should('not.include', 'qualityB=A-Class');
+    });
   });
 });
