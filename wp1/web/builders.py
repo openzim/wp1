@@ -270,8 +270,16 @@ def latest_selection_article_count_for_builder(builder_id):
     )
 
 
-def _is_positive_int(value):
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+MAX_REPETITION_PERIOD_MONTHS = 12
+MAX_NUMBER_OF_REPETITIONS = 52
+
+
+def _is_int_in_range(value, min_value, max_value):
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and min_value <= value <= max_value
+    )
 
 
 def _is_valid_scheduled_repetitions(scheduled_repetitions):
@@ -279,8 +287,16 @@ def _is_valid_scheduled_repetitions(scheduled_repetitions):
         return False
     email = scheduled_repetitions.get("email")
     return (
-        _is_positive_int(scheduled_repetitions.get("repetition_period_in_months"))
-        and _is_positive_int(scheduled_repetitions.get("number_of_repetitions"))
+        _is_int_in_range(
+            scheduled_repetitions.get("repetition_period_in_months"),
+            1,
+            MAX_REPETITION_PERIOD_MONTHS,
+        )
+        and _is_int_in_range(
+            scheduled_repetitions.get("number_of_repetitions"),
+            1,
+            MAX_NUMBER_OF_REPETITIONS,
+        )
         and (email is None or isinstance(email, str))
     )
 
