@@ -283,10 +283,11 @@ def update_log_page_for_project(project_name):
         else:
             # The sections run newest first. Keep as many of the newest as fit
             # on the page, and only give up when not even one of them does.
+            # MediaWiki's page size limit counts UTF-8 bytes, not characters.
             update = None
             for count in range(len(edits), 0, -1):
                 candidate = header + "\n".join(edits[:count])
-                if len(candidate) <= 2048 * 1024:
+                if len(candidate.encode("utf-8")) <= 2048 * 1024:
                     update = candidate
                     break
             if update is None:

@@ -1291,6 +1291,29 @@ class LogsTest(BaseCombinedDbTest):
     @patch("wp1.logs.wp10_connect")
     @patch("wp1.logs.api")
     @patch("wp1.logs.generate_log_edits")
+    def test_upload_log_page_for_project_huge_counts_bytes(
+        self, patched_generate, patched_api, patched_wp10, patched_wiki, patched_redis
+    ):
+        patched_api.get_page.return_value.text.return_value = ""
+        header = "<noinclude>{{Log}}\n{{Automatically generated}}</noinclude>\n"
+        # Each section is 600K characters but 1200 KB in UTF-8, so both fit
+        # by character count but not by the byte count MediaWiki enforces.
+        newest = "\u00e9" * 600 * 1024
+        older = "\u00e8" * 600 * 1024
+        patched_generate.return_value = [newest, older]
+        logs.update_log_page_for_project(b"Catholicism")
+        text = patched_api.save_page.call_args[0][1]
+        # assertTrue, so that a failure does not diff megabytes of text.
+        self.assertTrue(
+            text == header + newest,
+            "saved %d chars starting with %r" % (len(text), text[: len(header) + 20]),
+        )
+
+    @patch("wp1.logs.redis_connect")
+    @patch("wp1.logs.wiki_connect")
+    @patch("wp1.logs.wp10_connect")
+    @patch("wp1.logs.api")
+    @patch("wp1.logs.generate_log_edits")
     def test_upload_log_page_for_project_huge_give_up(
         self, patched_generate, patched_api, patched_wp10, patched_wiki, patched_redis
     ):
