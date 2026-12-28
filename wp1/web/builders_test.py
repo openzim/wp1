@@ -1433,6 +1433,56 @@ class BuildersTest(BaseWebTestcase):
         patched_create_zimfarm_schedule.assert_not_called()
         patched_request_zimfarm_task.assert_not_called()
 
+    @patch("wp1.zimfarm.request_zimfarm_task")
+    @patch("wp1.zimfarm.create_or_update_zimfarm_schedule")
+    def test_create_zim_file_for_builder_scheduled_repetitions_max_values(
+        self, patched_create_zimfarm_schedule, patched_request_zimfarm_task
+    ):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id)
+        self._insert_zim_schedule(
+            builder_id=b"1a-2b-3c-4d",
+            remaining_generations=None,
+        )
+
+        patched_request_zimfarm_task.return_value = "1234-a"
+        patched_create_zimfarm_schedule.return_value = ZimSchedule(
+            s_id=b"schedule_123",
+            s_builder_id=b"1a-2b-3c-4d",
+            s_rq_job_id=b"rq_job_id_123",
+            s_last_updated_at=b"20240101000000",
+            s_remaining_generations=3,
+            s_email_confirmation_token=None,
+        )
+
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            rv = client.post(
+                "/v1/builders/%s/zim" % builder_id,
+                json={
+                    "title": "Test title",
+                    "description": "Test description",
+                    "scheduled_repetitions": {
+                        "repetition_period_in_months": 12,
+                        "number_of_repetitions": 52,
+                    },
+                },
+            )
+            self.assertEqual("204 NO CONTENT", rv.status)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "SELECT s_interval, s_remaining_generations "
+                "FROM zim_schedules WHERE s_id = %s",
+                (b"schedule_123",),
+            )
+            row = cursor.fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(12, row["s_interval"])
+        self.assertEqual(52, row["s_remaining_generations"])
+
     @patch(
         "wp1.logic.selection.utcnow",
         return_value=datetime.datetime(2022, 12, 25, 0, 1, 2),
