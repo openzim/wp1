@@ -281,16 +281,19 @@ def update_log_page_for_project(project_name):
                 today.strftime(LOG_DATE_FORMAT),
             )
         else:
-            update = header + "\n".join(edits)
-            i = 1
-            while len(update) > 2048 * 1024:
-                update = header + "\n".join(edits[: -1 * i])
-                i += 1
-                if i == len(edits):
-                    update = (
-                        header + "Sorry, all of the logs for this date were too "
-                        "large to upload."
-                    )
+            # The sections run newest first. Keep as many of the newest as fit
+            # on the page, and only give up when not even one of them does.
+            update = None
+            for count in range(len(edits), 0, -1):
+                candidate = header + "\n".join(edits[:count])
+                if len(candidate) <= 2048 * 1024:
+                    update = candidate
+                    break
+            if update is None:
+                update = (
+                    header + "Sorry, all of the logs for this date were too "
+                    "large to upload."
+                )
 
         logger.info("Updating logs for %s", project_name)
         api.save_page(p, update, "Update logs for past 7 days")
