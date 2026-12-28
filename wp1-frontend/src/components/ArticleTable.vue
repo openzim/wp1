@@ -221,19 +221,19 @@
                 <td class="wt-gap"></td>
                 <td
                   class="px-2 py-[6px] text-center"
-                  :class="classFill(row[1].importance)"
+                  :class="classFill(row[1].importance, categoryLinksB)"
                 >
-                  {{ classLabel(row[1].importance) }}
+                  {{ classLabel(row[1].importance, categoryLinksB) }}
                 </td>
                 <td
                   class="px-2 py-[6px] text-center"
-                  :class="classFill(row[1].quality)"
+                  :class="classFill(row[1].quality, categoryLinksB)"
                 >
                   <ClassIcon
-                    :label="classLabel(row[1].quality)"
+                    :label="classLabel(row[1].quality, categoryLinksB)"
                     :size="13"
                   ></ClassIcon
-                  >{{ classLabel(row[1].quality) }}
+                  >{{ classLabel(row[1].quality, categoryLinksB) }}
                 </td>
               </tr>
             </tbody>
@@ -302,6 +302,7 @@ export default {
     return {
       articleData: null,
       categoryLinks: {},
+      categoryLinksB: {},
       loading: false,
       loaderColor: 'var(--color-accent)',
       loaderSize: '1rem',
@@ -435,20 +436,18 @@ export default {
       );
       return url;
     },
-    classLabel: function (qualOrImp) {
-      if (!this.categoryLinks[qualOrImp]) {
+    classLabel: function (qualOrImp, categoryLinks = this.categoryLinks) {
+      if (!categoryLinks[qualOrImp]) {
         return '';
       }
-      return (
-        this.categoryLinks[qualOrImp].text || this.categoryLinks[qualOrImp]
-      );
+      return categoryLinks[qualOrImp].text || categoryLinks[qualOrImp];
     },
-    classHref: function (qualOrImp) {
-      const link = this.categoryLinks[qualOrImp];
+    classHref: function (qualOrImp, categoryLinks = this.categoryLinks) {
+      const link = categoryLinks[qualOrImp];
       return (link && link.href) || null;
     },
-    classFill: function (qualOrImp) {
-      return fillClass(this.classLabel(qualOrImp));
+    classFill: function (qualOrImp, categoryLinks = this.categoryLinks) {
+      return fillClass(this.classLabel(qualOrImp, categoryLinks));
     },
     cancelPendingRequest: function () {
       this.fetchSeq += 1;
@@ -461,26 +460,55 @@ export default {
         this.abortController = null;
       }
     },
-    getCategoryLinks: async function (seq, signal) {
+    fetchCategoryLinks: async function (projectId, seq, signal) {
+      if (!projectId) {
+        return {};
+      }
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/projects/${
-          this.projectId
-        }/category_links`,
+        `${import.meta.env.VITE_API_URL}/projects/${projectId}/category_links`,
         { signal }
       );
-      if (seq !== this.fetchSeq || !response.ok) {
-        return;
-      }
-      const data = await response.json();
+      const links = response.ok ? await response.json() : {};
       if (seq !== this.fetchSeq) {
+        return null;
+      }
+      return links;
+    },
+    getCategoryLinks: async function (seq, signal) {
+      const projectId = this.projectId;
+      const projectIdB = this.projectIdB;
+      const linksBPromise =
+        projectIdB && projectIdB !== projectId
+          ? this.fetchCategoryLinks(projectIdB, seq, signal)
+          : Promise.resolve(null);
+      const [linksA, fetchedLinksB] = await Promise.all([
+        this.fetchCategoryLinks(projectId, seq, signal),
+        linksBPromise,
+      ]);
+      if (
+        seq !== this.fetchSeq ||
+        this.projectId !== projectId ||
+        this.projectIdB !== projectIdB ||
+        linksA === null
+      ) {
         return;
       }
-      this.categoryLinks = data;
+      if (projectIdB && projectIdB !== projectId && fetchedLinksB === null) {
+        return;
+      }
+      let linksB = {};
+      if (projectIdB) {
+        linksB = projectIdB === projectId ? linksA : fetchedLinksB;
+      }
+      this.categoryLinks = linksA;
+      this.categoryLinksB = linksB;
     },
     updateTable: async function () {
       this.cancelPendingRequest();
       if (!this.projectId) {
         this.articleData = null;
+        this.categoryLinks = {};
+        this.categoryLinksB = {};
         this.loading = false;
         return;
       }

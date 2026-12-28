@@ -284,5 +284,63 @@ describe('the compare projects page', () => {
       cy.url().should('not.include', 'qualityB=Book-Class');
       cy.url().should('not.include', 'qualityB=A-Class');
     });
+
+    it('renders Project B rating classes that do not exist in Project A', () => {
+      cy.fixture('category_links_alien.json').then((alienLinks) => {
+        const projectALinks = { ...alienLinks };
+        delete projectALinks['Category-Class'];
+        cy.intercept('v1/projects/Alien/category_links', projectALinks).as(
+          'alienCategoryLinks'
+        );
+        cy.intercept('v1/projects/Aesthetics/category_links', {
+          ...alienLinks,
+          'Core biography articles': {
+            href: 'https://en.wikipedia.org/wiki/Core',
+            text: 'Core biography articles',
+          },
+        }).as('aestheticsCategoryLinks');
+      });
+
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        const paired = {
+          ...articles,
+          articles: [
+            [
+              articles.articles[0],
+              {
+                ...articles.articles[0],
+                project: 'Aesthetics',
+                importance: 'Core biography articles',
+                quality: 'Category-Class',
+              },
+            ],
+          ],
+          pagination: {
+            ...articles.pagination,
+            display: { start: 1, end: 1, num_rows: 100 },
+            total: 1,
+            total_pages: 1,
+          },
+        };
+        cy.intercept(
+          'v1/projects/Alien/articles?projectB=Aesthetics*',
+          paired
+        ).as('compareCustom');
+      });
+
+      cy.visit('/#/compare/Alien/Aesthetics');
+      cy.wait([
+        '@compareCustom',
+        '@alienCategoryLinks',
+        '@aestheticsCategoryLinks',
+      ]);
+
+      cy.get('tbody tr').eq(0).find('td').as('cells');
+      cy.get('@cells').eq(6).should('contain.text', 'Core biography articles');
+      cy.get('@cells')
+        .eq(7)
+        .should('contain.text', 'Category')
+        .and('have.class', 'Category');
+    });
   });
 });
