@@ -71,6 +71,24 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual("Star_Wars:_Episode_I", actual["title"])
 
     @patch("wp1.logic.api.page.site")
+    def test_get_redirect_interwiki(self, patched_site):
+        patched_site.api.return_value = {
+            "query": {
+                "redirects": [
+                    {
+                        "from": "Foo Bar",
+                        "to": "wikt:Foo Bar Baz",
+                        "tointerwiki": "wikt",
+                    }
+                ],
+                "interwiki": [{"title": "wikt:Foo Bar Baz", "iw": "wikt"}],
+            }
+        }
+
+        actual = api_page.get_redirect("Foo_Bar")
+        self.assertIsNone(actual)
+
+    @patch("wp1.logic.api.page.site")
     def test_get_moves(self, patched_site):
         patched_site.logevents.return_value = [
             {

@@ -3,36 +3,54 @@
 <template>
   <div class="flex flex-wrap items-center gap-3">
     <span class="flex items-center gap-1.5">
-      <label class="wp1r-microlabel">Quality</label>
+      <label :for="qualityId" class="wp1r-microlabel">Quality</label>
       <select
+        :id="qualityId"
+        :aria-label="qualityAriaLabel"
         :disabled="!projectId"
         @change="onSelectChange()"
         class="wp1r-select h-7 pl-2 disabled:cursor-not-allowed disabled:opacity-50"
         ref="qualitySelect"
       >
         <option
+          v-if="categoryLinks.quality"
+          value=""
+          :selected="effectiveQuality == ''"
+        >
+          None Selected
+        </option>
+        <option
           v-for="(item, key) in categoryLinks.quality"
           :value="key"
           v-bind:key="key"
-          :selected="selectedQuality == key"
+          :selected="effectiveQuality == key"
         >
           {{ item.text ? item.text : item }}
         </option>
       </select>
     </span>
     <span class="flex items-center gap-1.5">
-      <label class="wp1r-microlabel">Importance</label>
+      <label :for="importanceId" class="wp1r-microlabel">Importance</label>
       <select
+        :id="importanceId"
+        :aria-label="importanceAriaLabel"
         :disabled="!projectId"
         @change="onSelectChange()"
         class="wp1r-select h-7 pl-2 disabled:cursor-not-allowed disabled:opacity-50"
         ref="importanceSelect"
       >
         <option
+          v-if="categoryLinks.importance"
+          value=""
+          :selected="effectiveImportance == ''"
+        >
+          None Selected
+        </option>
+        <option
           v-for="(item, key) in categoryLinks.importance"
           :value="key"
           v-bind:key="key"
-          :selected="selectedImportance == key"
+          :selected="effectiveImportance == key"
         >
           {{ item.text ? item.text : item }}
         </option>
@@ -44,7 +62,13 @@
 <script>
 export default {
   name: 'rating-select',
-  props: ['initialQuality', 'initialImportance', 'projectId'],
+  props: [
+    'initialQuality',
+    'initialImportance',
+    'projectId',
+    'idPrefix',
+    'labelPrefix',
+  ],
   data: function () {
     return {
       categoryLinks: {},
@@ -60,10 +84,48 @@ export default {
     selectedImportance: function () {
       return this.initialImportance || '';
     },
+    effectiveQuality: function () {
+      return this.effectiveSelection(
+        this.categoryLinks.quality,
+        this.selectedQuality
+      );
+    },
+    effectiveImportance: function () {
+      return this.effectiveSelection(
+        this.categoryLinks.importance,
+        this.selectedImportance
+      );
+    },
+    qualityId: function () {
+      return this.idPrefix ? `${this.idPrefix}-quality` : 'quality-select';
+    },
+    importanceId: function () {
+      return this.idPrefix
+        ? `${this.idPrefix}-importance`
+        : 'importance-select';
+    },
+    qualityAriaLabel: function () {
+      return this.labelPrefix ? `${this.labelPrefix} Quality` : 'Quality';
+    },
+    importanceAriaLabel: function () {
+      return this.labelPrefix ? `${this.labelPrefix} Importance` : 'Importance';
+    },
   },
   watch: {
     projectId: async function () {
+      const requestedProjectId = this.projectId;
       await this.getCategoryLinks();
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
+      await this.$nextTick();
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
+      if (this.$refs.qualitySelect && this.$refs.importanceSelect) {
+        this.$refs.qualitySelect.value = this.effectiveQuality;
+        this.$refs.importanceSelect.value = this.effectiveImportance;
+      }
       this.onSelectChange();
     },
     $route: function (to) {
@@ -73,18 +135,33 @@ export default {
     },
   },
   methods: {
+    effectiveSelection: function (optionsMap, selected) {
+      if (
+        optionsMap &&
+        Object.prototype.hasOwnProperty.call(optionsMap, selected)
+      ) {
+        return selected;
+      }
+      return '';
+    },
     getCategoryLinks: async function () {
-      if (!this.projectId) {
+      const requestedProjectId = this.projectId;
+      if (!requestedProjectId) {
+        this.categoryLinks = {};
         return;
       }
       const response = await fetch(
-        `${import.meta.env.VITE_API_URL}/projects/${
-          this.projectId
-        }/category_links/sorted`
+        `${
+          import.meta.env.VITE_API_URL
+        }/projects/${requestedProjectId}/category_links/sorted`
       );
-      const links = await response.json();
-      links.quality[''] = 'None Selected';
-      links.importance[''] = 'None Selected';
+      // A failed lookup (e.g. an unknown project) has no classes to offer, so
+      // the previous project's options must not linger.
+      const links = response.ok ? await response.json() : {};
+      // The project may have changed while this request was in flight.
+      if (this.projectId !== requestedProjectId) {
+        return;
+      }
       this.categoryLinks = links;
     },
     onSelectChange: function () {

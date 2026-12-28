@@ -50,22 +50,23 @@ class Builder(AbstractBuilder):
             return "The list was longer than %s" % self.MAX_LIST_DESC
         return None
 
-    def _project_prefixes(self, params: dict[str, Any]) -> tuple[str, str]:
+    def _project_domain(self, params: dict[str, Any]) -> str:
         project_domain = params.get("project")
         if not isinstance(project_domain, str) or not project_domain:
-            project_domain = "en.wikipedia.org"
-        return (
-            f"https://{project_domain}/wiki/",
-            f"https://{project_domain}/w/index.php?title=",
-        )
+            return "en.wikipedia.org"
+        return project_domain
 
-    def _validate_item(
-        self, decoded_item: str, wiki_prefix: str, index_prefix: str
-    ) -> tuple[str, list[str], bool]:
-        article_name = decoded_item.removeprefix(wiki_prefix).removeprefix(index_prefix)
-        item_forbidden = [ch for ch in self._FORBIDDEN_CHARS if ch in decoded_item]
-        is_too_long = len(article_name.encode("utf-8")) > 256
-        return (article_name, item_forbidden, is_too_long)
+    def _article_name(self, item: str, project: str) -> str:
+        wiki_prefix = f"https://{project}/wiki/"
+        index_prefix = f"https://{project}/w/index.php?title="
+        if item.startswith(wiki_prefix):
+            return urllib.parse.unquote(
+                item.removeprefix(wiki_prefix).partition("?")[0]
+            )
+        if item.startswith(index_prefix):
+            title = item.removeprefix(index_prefix).partition("&")[0]
+            return urllib.parse.unquote_plus(title).replace(" ", "_")
+        return urllib.parse.unquote(item)
 
     def validate(
         self, **params: Any
@@ -74,7 +75,7 @@ class Builder(AbstractBuilder):
         if list_error:
             return ([], [], [list_error])
 
-        wiki_prefix, index_prefix = self._project_prefixes(params)
+        project_domain = self._project_domain(params)
         invalid_article_names = []
         valid_article_names = []
         forbidden_chars = []
@@ -85,9 +86,9 @@ class Builder(AbstractBuilder):
             if normalized == "" or normalized.startswith("#"):
                 continue
             decoded_item = urllib.parse.unquote(normalized)
-            article_name, item_forbidden, is_too_long = self._validate_item(
-                decoded_item, wiki_prefix, index_prefix
-            )
+            article_name = self._article_name(normalized, project_domain)
+            item_forbidden = [ch for ch in self._FORBIDDEN_CHARS if ch in decoded_item]
+            is_too_long = len(article_name.encode("utf-8")) > 256
             if item_forbidden or is_too_long:
                 forbidden_chars.extend(item_forbidden)
                 invalid_article_names.append(decoded_item)

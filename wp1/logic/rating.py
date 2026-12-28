@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import logging
 import pickle
+from collections.abc import Iterator
 from datetime import datetime, timedelta
+from typing import Any, TypedDict, cast
 
 import attr
+from pymysql.connections import Connection
 from redis import Redis
 
 from wp1.config import get_settings
@@ -10,6 +15,7 @@ from wp1.conf import get_conf
 from wp1.constants import GLOBAL_TIMESTAMP, AssessmentKind
 from wp1.logic import log as logic_log
 from wp1.models.wp10.log import Log
+from wp1.models.wp10.project import Project
 from wp1.models.wp10.rating import Rating
 
 config = get_conf()
@@ -21,17 +27,27 @@ BATCH_SIZE = 1000
 logger = logging.getLogger(__name__)
 
 
-def get_cached_assessment_numbers(redis):
+AssessmentNumbers = list[tuple[str, int, int]]
+
+
+class ProjectArticle(TypedDict):
+    title: str
+    created: datetime
+    quality: bytes | None
+    importance: bytes | None
+
+
+def get_cached_assessment_numbers(redis: Redis | None) -> AssessmentNumbers | None:
     if redis is None:
         return
 
-    pkl = redis.get(ALL_ASSESSMENTS_CACHE_KEY)
+    pkl = cast(bytes | None, redis.get(ALL_ASSESSMENTS_CACHE_KEY))
     if pkl is None:
         return None
     return pickle.loads(pkl)  # nosec
 
 
-def cache_assessment_numbers(redis, data):
+def cache_assessment_numbers(redis: Redis | None, data: AssessmentNumbers) -> None:
     if redis is None:
         return
 
@@ -43,7 +59,9 @@ def cache_assessment_numbers(redis, data):
     redis.setex(ALL_ASSESSMENTS_CACHE_KEY, timedelta(hours=25), value=pkl)
 
 
-def get_all_assessment_numbers(wp10db, redis: Redis = None):
+def get_all_assessment_numbers(
+    wp10db: Connection, redis: Redis | None = None
+) -> AssessmentNumbers:
     """
     Get the number of assessed/unassessed articles for every project.
     Returns a list of (project, unassessed, assessed) tuples, ordered by the
@@ -63,11 +81,11 @@ def get_all_assessment_numbers(wp10db, redis: Redis = None):
               GROUP BY r_project
               ORDER BY unassessed DESC;
             """)
-        results = cursor.fetchall()
+        rows = cursor.fetchall()
 
     results = [
         (row["r_project"].decode("utf-8"), row["unassessed"], row["assessed"])
-        for row in results
+        for row in rows
     ]
     if redis is not None:
         cache_assessment_numbers(redis, results)
@@ -75,7 +93,7 @@ def get_all_assessment_numbers(wp10db, redis: Redis = None):
     return results
 
 
-def update_assessment_cache():
+def update_assessment_cache() -> AssessmentNumbers:
     """Recompute the assessment numbers and refresh the cache.
 
     This is the entry point for the recurring cache-warming job (registered in
@@ -101,7 +119,7 @@ def update_assessment_cache():
     return data
 
 
-def get_project_ratings(wp10db, project_name):
+def get_project_ratings(wp10db: Connection, project_name: bytes) -> list[Rating]:
     with wp10db.cursor() as cursor:
         cursor.execute(
             "SELECT * FROM " + Rating.table_name + """
@@ -112,9 +130,11 @@ def get_project_ratings(wp10db, project_name):
         return [Rating(**db_rating) for db_rating in cursor.fetchall()]
 
 
-def get_project_articles(wp10db, project_name, backlog):
+def get_project_articles(
+    wp10db: Connection, project_name: bytes, backlog: dict[bytes, bytes]
+) -> list[ProjectArticle]:
     titles = list(backlog)
-    articles = []
+    articles: list[ProjectArticle] = []
     wp10db.ping()
     with wp10db.cursor() as cursor:
         for i in range(0, len(titles), BATCH_SIZE):
@@ -141,18 +161,18 @@ def get_project_articles(wp10db, project_name, backlog):
 
 
 def _project_rating_query(
-    project_name,
-    quality=None,
-    importance=None,
-    project_b_name=None,
-    quality_b=None,
-    importance_b=None,
-    pattern=None,
-    namespace=None,
-    page=None,
-    count=False,
-    limit=100,
-):
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+    project_b_name: bytes | None = None,
+    quality_b: str | bytes | None = None,
+    importance_b: str | bytes | None = None,
+    pattern: str | None = None,
+    namespace: int | None = None,
+    page: int | str | None = None,
+    count: bool = False,
+    limit: int | None = 100,
+) -> str:
     if count:
         query = "SELECT COUNT(*) as count FROM " + Rating.table_name + " as rating_a"
     else:
@@ -231,7 +251,7 @@ def _project_rating_query(
 
     if page is not None:
         page = int(page) - 1
-        query += " LIMIT %s,%s" % (page * limit, limit)
+        query += " LIMIT %s,%s" % (page * cast(int, limit), limit)
     elif limit is not None:
         query += " LIMIT %s" % limit
 
@@ -239,7 +259,7 @@ def _project_rating_query(
     return query
 
 
-def _like_pattern(pattern):
+def _like_pattern(pattern: str) -> str:
     """Turns a title search, as typed by a user, into a literal LIKE fragment.
 
     Article titles are stored with underscores instead of spaces, and % and _
@@ -250,15 +270,15 @@ def _like_pattern(pattern):
 
 
 def _project_rating_params(
-    project_name,
-    quality=None,
-    importance=None,
-    project_b_name=None,
-    quality_b=None,
-    importance_b=None,
-    pattern=None,
-    namespace=None,
-):
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+    project_b_name: bytes | None = None,
+    quality_b: str | bytes | None = None,
+    importance_b: str | bytes | None = None,
+    pattern: str | None = None,
+    namespace: int | None = None,
+) -> dict[str, str | bytes | int | None]:
     params = {
         "r_project": project_name,
         "r_quality": quality,
@@ -278,7 +298,7 @@ def _project_rating_params(
     return params
 
 
-def _rating_pair_from_row(res):
+def _rating_pair_from_row(res: dict[str, Any]) -> tuple[Rating, Rating]:
     rating_b = Rating(
         r_project=res.pop("rating_b.r_project"),
         r_article=res.pop("rating_b.r_article"),
@@ -290,15 +310,15 @@ def _rating_pair_from_row(res):
 
 
 def get_project_rating_count_by_type(
-    wp10db,
-    project_name,
-    quality=None,
-    importance=None,
-    project_b_name=None,
-    quality_b=None,
-    importance_b=None,
-    pattern=None,
-):
+    wp10db: Connection,
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+    project_b_name: bytes | None = None,
+    quality_b: str | bytes | None = None,
+    importance_b: str | bytes | None = None,
+    pattern: str | None = None,
+) -> int:
     query = _project_rating_query(
         project_name,
         quality=quality,
@@ -326,17 +346,17 @@ def get_project_rating_count_by_type(
 
 
 def get_project_rating_by_type(
-    wp10db,
-    project_name,
-    quality=None,
-    importance=None,
-    project_b_name=None,
-    quality_b=None,
-    importance_b=None,
-    pattern=None,
-    page=None,
-    limit=100,
-):
+    wp10db: Connection,
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+    project_b_name: bytes | None = None,
+    quality_b: str | bytes | None = None,
+    importance_b: str | bytes | None = None,
+    pattern: str | None = None,
+    page: int | str | None = None,
+    limit: int | str = 100,
+) -> list[Rating] | list[tuple[Rating, Rating]]:
     try:
         limit = int(limit)
     except ValueError:
@@ -376,15 +396,15 @@ def get_project_rating_by_type(
 
 
 def iterate_project_rating_by_type(
-    wp10db,
-    project_name,
-    quality=None,
-    importance=None,
-    pattern=None,
-    namespace=None,
-    limit=None,
-    batch_size=500,
-):
+    wp10db: Connection,
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+    pattern: str | None = None,
+    namespace: int | None = None,
+    limit: int | None = None,
+    batch_size: int = 500,
+) -> Iterator[Rating]:
     """Yields every Rating matching the filters, without pagination.
 
     Rows are fetched from the server-side cursor in batches of batch_size,
@@ -418,11 +438,11 @@ def iterate_project_rating_by_type(
 
 
 def get_random_article(
-    wp10db,
-    project_name,
-    quality=None,
-    importance=None,
-):
+    wp10db: Connection,
+    project_name: bytes,
+    quality: str | bytes | None = None,
+    importance: str | bytes | None = None,
+) -> Rating | None:
     """
     Get a random article matching the given criteria.
     Uses COUNT + OFFSET to avoid ORDER BY RAND().
@@ -432,11 +452,9 @@ def get_random_article(
     """
     import random
 
-    from wp1.models.wp10.rating import Rating
-
     # Build WHERE clause
     conditions = ["r_project = %s"]
-    params = [project_name]
+    params: list[str | bytes | int] = [project_name]
 
     if quality in (b"Assessed-Class", "Assessed-Class"):
         # Same meaning as in _project_rating_query: any quality but Unassessed.
@@ -481,7 +499,7 @@ def get_random_article(
         return None
 
 
-def get_all_ratings_count_for_project(wp10db, project_name):
+def get_all_ratings_count_for_project(wp10db: Connection, project_name: bytes) -> int:
     with wp10db.cursor() as cursor:
         cursor.execute(
             "SELECT COUNT(*) as count FROM ratings WHERE r_project = %s",
@@ -492,7 +510,7 @@ def get_all_ratings_count_for_project(wp10db, project_name):
         return res["count"]
 
 
-def insert_or_update(wp10db, rating, kind):
+def insert_or_update(wp10db: Connection, rating: Rating, kind: AssessmentKind) -> None:
     duplicate_clause = ""
     if kind == AssessmentKind.QUALITY:
         duplicate_clause = """
@@ -529,7 +547,7 @@ def insert_or_update(wp10db, rating, kind):
         )
 
 
-def delete_empty_for_project(wp10db, project):
+def delete_empty_for_project(wp10db: Connection, project: Project) -> int:
     not_a_class_db = NOT_A_CLASS.encode("utf-8")
     with wp10db.cursor() as cursor:
         args = {"r_project": project.p_project, "not_a_class": not_a_class_db}
@@ -545,7 +563,7 @@ def delete_empty_for_project(wp10db, project):
         return cursor.rowcount
 
 
-def update_null_quality_for_project(wp10db, project):
+def update_null_quality_for_project(wp10db: Connection, project: Project) -> int:
     not_a_class_db = NOT_A_CLASS.encode("utf-8")
     with wp10db.cursor() as cursor:
         args = {"r_project": project.p_project, "not_a_class": not_a_class_db}
@@ -562,7 +580,7 @@ def update_null_quality_for_project(wp10db, project):
         return cursor.rowcount
 
 
-def update_null_importance_for_project(wp10db, project):
+def update_null_importance_for_project(wp10db: Connection, project: Project) -> int:
     not_a_class_db = NOT_A_CLASS.encode("utf-8")
     with wp10db.cursor() as cursor:
         args = {"r_project": project.p_project, "not_a_class": not_a_class_db}
@@ -579,7 +597,7 @@ def update_null_importance_for_project(wp10db, project):
         return cursor.rowcount
 
 
-def count_for_project(wp10db, project):
+def count_for_project(wp10db: Connection, project: Project) -> int:
     with wp10db.cursor() as cursor:
         cursor.execute(
             """
@@ -591,7 +609,7 @@ def count_for_project(wp10db, project):
         return cursor.fetchone()["cnt"]
 
 
-def count_unassessed_quality_for_project(wp10db, project):
+def count_unassessed_quality_for_project(wp10db: Connection, project: Project) -> int:
     not_a_class_db = NOT_A_CLASS.encode("utf-8")
     unassessed_db = UNASSESSED_CLASS.encode("utf-8")
     with wp10db.cursor() as cursor:
@@ -611,7 +629,9 @@ def count_unassessed_quality_for_project(wp10db, project):
         return cursor.fetchone()["cnt"]
 
 
-def count_unassessed_importance_for_project(wp10db, project):
+def count_unassessed_importance_for_project(
+    wp10db: Connection, project: Project
+) -> int:
     not_a_class_db = NOT_A_CLASS.encode("utf-8")
     unassessed_db = UNASSESSED_CLASS.encode("utf-8")
     with wp10db.cursor() as cursor:
@@ -632,7 +652,12 @@ def count_unassessed_importance_for_project(wp10db, project):
         return cursor.fetchone()["cnt"]
 
 
-def add_log_for_rating(redis, new_rating, kind, old_rating_value):
+def add_log_for_rating(
+    redis: Redis,
+    new_rating: Rating,
+    kind: AssessmentKind,
+    old_rating_value: bytes | None,
+) -> None:
     if get_settings().SUPPRESS_RATING_LOGS:
         # Operational escape hatch, see WP1_SUPPRESS_RATING_LOGS in
         # .env.example. Suppressed logs are lost, not deferred.
