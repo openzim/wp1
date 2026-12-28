@@ -875,9 +875,13 @@ paths:
                   properties:
                     repetition_period_in_months:
                       type: integer
+                      minimum: 1
+                      maximum: 12
                       description: 'The number of months between regenerations.'
                     number_of_repetitions:
                       type: integer
+                      minimum: 1
+                      maximum: 52
                       description: 'The total number of generations, including the one being requested now.'
                     email:
                       type: string
