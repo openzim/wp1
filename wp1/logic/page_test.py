@@ -385,6 +385,7 @@ class LogicPageMoveDbTest(BaseWpOneDbTest):
         self.assertEqual(self.new_ns, move.m_new_namespace)
         self.assertEqual(self.new_article, move.m_new_article)
         self.assertEqual(self.timestamp_db, move.m_timestamp)
+        self.assertEqual(self.dt, move.timestamp_dt)
 
     def test_new_move_log(self):
         logic_page.update_page_moved(

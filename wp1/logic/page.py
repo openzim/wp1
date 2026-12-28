@@ -1,7 +1,11 @@
 import logging
+from collections.abc import Iterator
 from datetime import datetime
+from typing import TypedDict
 
 import requests
+from pymysql.connections import Connection
+from redis import Redis
 
 import wp1.logic.util as logic_util
 from wp1.constants import GLOBAL_TIMESTAMP, TS_FORMAT, TS_FORMAT_WP10
@@ -11,11 +15,20 @@ from wp1.logic.api import page as api_page
 from wp1.models.wiki.page import Page
 from wp1.models.wp10.log import Log
 from wp1.models.wp10.move import Move
+from wp1.models.wp10.project import Project
 
 logger = logging.getLogger(__name__)
 
 
-def get_pages_by_category(wikidb, category, ns=None):
+class MoveData(TypedDict):
+    dest_ns: int
+    dest_title: bytes
+    timestamp_dt: datetime
+
+
+def get_pages_by_category(
+    wikidb: Connection, category: bytes | str, ns: int | None = None
+) -> Iterator[Page]:
     query = """
       SELECT 
           p.page_namespace, 
@@ -49,8 +62,15 @@ def get_pages_by_category(wikidb, category, ns=None):
 
 
 def update_page_moved(
-    wp10db, redis, project, old_ns, old_title, new_ns, new_title, move_timestamp_dt
-):
+    wp10db: Connection,
+    redis: Redis,
+    project: Project,
+    old_ns: int,
+    old_title: bytes,
+    new_ns: int,
+    new_title: bytes,
+    move_timestamp_dt: datetime,
+) -> None:
     logger.debug(
         "Updating moves table for %s -> %s",
         old_title.decode("utf-8"),
@@ -84,7 +104,12 @@ def update_page_moved(
     logic_log.insert_or_update(redis, new_log)
 
 
-def _get_redirects_from_db(wikidb, namespace, title, timestamp_dt):
+def _get_redirects_from_db(
+    wikidb: Connection,
+    namespace: int,
+    title: bytes,
+    timestamp_dt: datetime,
+) -> MoveData | None:
     wiki_db_title = title.decode("utf-8").replace(" ", "_")
     wikidb.ping()
     args_dict = {
@@ -115,7 +140,12 @@ def _get_redirects_from_db(wikidb, namespace, title, timestamp_dt):
         return None
 
 
-def _get_moves_from_api(wp10db, namespace, title, timestamp_dt):
+def _get_moves_from_api(
+    wp10db: Connection,
+    namespace: int,
+    title: bytes,
+    timestamp_dt: datetime,
+) -> MoveData | None:
     title_with_ns = logic_util.title_for_api(wp10db, namespace, title)
     moves = api_page.get_moves(title_with_ns)
     if moves is not None:
@@ -129,7 +159,12 @@ def _get_moves_from_api(wp10db, namespace, title, timestamp_dt):
     return None
 
 
-def _get_redirects_from_api(wp10db, namespace, title, timestamp_dt):
+def _get_redirects_from_api(
+    wp10db: Connection,
+    namespace: int,
+    title: bytes,
+    timestamp_dt: datetime,
+) -> MoveData | None:
     title_with_ns = logic_util.title_for_api(wp10db, namespace, title)
     redir = None
     try:
@@ -146,7 +181,13 @@ def _get_redirects_from_api(wp10db, namespace, title, timestamp_dt):
     return None
 
 
-def get_move_data(wp10db, wikidb, namespace, title, timestamp_dt):
+def get_move_data(
+    wp10db: Connection,
+    wikidb: Connection,
+    namespace: int,
+    title: bytes,
+    timestamp_dt: datetime,
+) -> MoveData | None:
     moves = _get_moves_from_api(wp10db, namespace, title, timestamp_dt)
     if moves:
         return moves
