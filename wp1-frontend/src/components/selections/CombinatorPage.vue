@@ -272,7 +272,11 @@
               >
                 {{ footerProblem }}
               </div>
-              <div v-if="errors" class="mt-1.5 text-[13px] text-danger">
+              <div
+                v-if="errors"
+                role="alert"
+                class="mt-1.5 text-[13px] text-danger"
+              >
                 {{ errors }}
               </div>
             </div>
