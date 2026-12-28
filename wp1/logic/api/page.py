@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from typing import TypedDict
 
 import wp1.logic.util as logic_util
 from wp1.api import login as site_login
@@ -12,7 +13,13 @@ logger = logging.getLogger(__name__)
 RE_NAMESPACE = re.compile(r"^([^:]+:)")
 
 
-def get_redirect(title_with_ns):
+class PageTarget(TypedDict):
+    ns: int
+    title: str
+    timestamp_dt: datetime
+
+
+def get_redirect(title_with_ns: str) -> PageTarget | None:
     logger.debug("Querying api for redirects for %s", title_with_ns)
     site_login()
     if site is None or not site.logged_in:
@@ -59,7 +66,7 @@ def get_redirect(title_with_ns):
     }
 
 
-def get_moves(title_with_ns):
+def get_moves(title_with_ns: str) -> list[PageTarget] | None:
     logger.debug("Querying api for moves of page %s", title_with_ns)
     site_login()
     if site is None or not site.logged_in:
@@ -79,14 +86,14 @@ def get_moves(title_with_ns):
         logger.warning("Error contacting API, returning None")
         return None
 
-    ans = []
+    ans: list[PageTarget] = []
     retries = 3
     while retries:
         try:
             for event in res:
                 if "params" not in event:
                     continue
-                datapoint = {
+                datapoint: PageTarget = {
                     "ns": event["params"]["target_ns"],
                     "title": event["params"]["target_title"].replace(" ", "_"),
                     "timestamp_dt": datetime.fromtimestamp(
