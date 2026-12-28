@@ -137,14 +137,21 @@ class Builder(AbstractBuilder):
     def validate(
         self, **params: Any
     ) -> tuple[list[str] | str, list[str] | str, list[str]]:
+        if "query" not in params:
+            return ("", "", ["Missing query parameter"])
+        query = params["query"]
+        if not isinstance(query, str):
+            return ("", "", ["Query parameter must be a string"])
+        if not query.strip():
+            return ("", query, ["Empty query"])
 
         try:
-            parse_results = parser.parseQuery(params["query"])
+            parse_results = parser.parseQuery(query)
         except ParseException:
             # The query cannot be parsed as SPARQL, invalid syntax.
             return (
                 "",
-                params["query"],
+                query,
                 ["Could not parse query, are you sure it's valid SPARQL?"],
             )
         try:
@@ -152,6 +159,6 @@ class Builder(AbstractBuilder):
         except Exception as e:
             # In testing, this was most common when the query contained
             # an undefined prefix.
-            return ("", params["query"], [str(e)])
+            return ("", query, [str(e)])
 
         return ("", "", [])

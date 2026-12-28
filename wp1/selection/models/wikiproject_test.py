@@ -86,6 +86,21 @@ class WikiProjectTest(BaseWpOneDbTest):
         actual = self.builder.validate(wp10db=self.wp10db, **params)
         self.assertEqual((["Water Elements", "Fire"], [], []), actual)
 
+    def test_validate_include_or_exclude_not_list_of_strings(self):
+        cases = (
+            ({"include": "Lava"}, "include"),
+            ({"include": ["Lava", 5]}, "include"),
+            ({"include": ["Lava"], "exclude": "Stone"}, "exclude"),
+            ({"include": ["Lava"], "exclude": [None]}, "exclude"),
+        )
+        for params, kind in cases:
+            with self.subTest(params=params):
+                actual = self.builder.validate(wp10db=self.wp10db, **params)
+                self.assertEqual(
+                    ([], [], ["The %s parameter must be a list of strings" % kind]),
+                    actual,
+                )
+
     def test_validate_missing_wp10db(self):
         params = {"include": ["Lava"], "exclude": ["Stone"]}
         with self.assertRaises(Wp1FatalSelectionError):

@@ -398,3 +398,15 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         )
 
         self.assertEqual(("", query, ["Unknown namespace prefix : blah"]), actual)
+
+    def test_validate_missing_or_invalid_query(self):
+        self.assertEqual(("", "", ["Missing query parameter"]), self.builder.validate())
+        for bad_query in (None, 123, ["SELECT ?a WHERE {}"]):
+            with self.subTest(bad_query=bad_query):
+                self.assertEqual(
+                    ("", "", ["Query parameter must be a string"]),
+                    self.builder.validate(query=bad_query),
+                )
+        self.assertEqual(
+            ("", "   ", ["Empty query"]), self.builder.validate(query="   ")
+        )
