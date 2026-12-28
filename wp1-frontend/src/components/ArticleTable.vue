@@ -460,7 +460,7 @@ export default {
         this.abortController = null;
       }
     },
-    fetchCategoryLinks: async function (projectId, seq, signal) {
+    fetchCategoryLinks: async function (projectId, signal) {
       if (!projectId) {
         return {};
       }
@@ -468,32 +468,24 @@ export default {
         `${import.meta.env.VITE_API_URL}/projects/${projectId}/category_links`,
         { signal }
       );
-      const links = response.ok ? await response.json() : {};
-      if (seq !== this.fetchSeq) {
-        return null;
-      }
-      return links;
+      return response.ok ? await response.json() : {};
     },
     getCategoryLinks: async function (seq, signal) {
       const projectId = this.projectId;
       const projectIdB = this.projectIdB;
       const linksBPromise =
         projectIdB && projectIdB !== projectId
-          ? this.fetchCategoryLinks(projectIdB, seq, signal)
+          ? this.fetchCategoryLinks(projectIdB, signal)
           : Promise.resolve(null);
       const [linksA, fetchedLinksB] = await Promise.all([
-        this.fetchCategoryLinks(projectId, seq, signal),
+        this.fetchCategoryLinks(projectId, signal),
         linksBPromise,
       ]);
       if (
         seq !== this.fetchSeq ||
         this.projectId !== projectId ||
-        this.projectIdB !== projectIdB ||
-        linksA === null
+        this.projectIdB !== projectIdB
       ) {
-        return;
-      }
-      if (projectIdB && projectIdB !== projectId && fetchedLinksB === null) {
         return;
       }
       let linksB = {};
