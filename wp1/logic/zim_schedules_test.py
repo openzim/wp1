@@ -68,6 +68,7 @@ class LogicZimSchedulesTest(BaseWpOneDbTest):
         insert_zim_schedule(self.wp10db, schedule)
         # Update fields
         new_time = utcnow()
+        schedule.s_rq_job_id = b"new-job-id"
         schedule.s_last_updated_at = new_time.strftime(TS_FORMAT_WP10).encode("utf-8")
         schedule.s_interval = 5
         schedule.s_remaining_generations = 10
@@ -75,6 +76,7 @@ class LogicZimSchedulesTest(BaseWpOneDbTest):
         ok = update_zim_schedule(self.wp10db, schedule)
         self.assertTrue(ok)
         fetched = get_zim_schedule(self.wp10db, schedule.s_id)
+        self.assertEqual(b"new-job-id", fetched.s_rq_job_id)
         self.assertEqual(5, fetched.s_interval)
         self.assertEqual(10, fetched.s_remaining_generations)
         self.assertEqual(schedule.s_last_updated_at, fetched.s_last_updated_at)
@@ -184,6 +186,7 @@ class LogicZimSchedulesTest(BaseWpOneDbTest):
         mock_schedule_recurring_zimfarm_task.return_value = job_mock
 
         zim_schedule = self.new_schedule()
+        zim_schedule.s_rq_job_id = None
         insert_zim_schedule(self.wp10db, zim_schedule)
 
         result = schedule_future_zimfile_generations(
@@ -247,6 +250,29 @@ class LogicZimSchedulesTest(BaseWpOneDbTest):
                 zim_schedule.s_id,
                 scheduled_repetitions,
             )
+
+    def test_schedule_future_zimfile_generations_non_dict(self):
+        builder = Builder(
+            b_id=b"builder-id",
+            b_name=b"Test Builder",
+            b_user_id=b"1234",
+            b_project=b"en.wikipedia.fake",
+            b_model=b"wp1.selection.models.simple",
+            b_params=b"{}",
+        )
+        zim_schedule = self.new_schedule()
+        insert_zim_schedule(self.wp10db, zim_schedule)
+
+        for bad_repetitions in (None, "invalid", ["repetition_period_in_months"]):
+            with self.subTest(bad_repetitions=bad_repetitions):
+                with self.assertRaises(ValueError):
+                    schedule_future_zimfile_generations(
+                        self.redis,
+                        self.wp10db,
+                        builder,
+                        zim_schedule.s_id,
+                        bad_repetitions,
+                    )
 
     def test_get_username_by_zim_schedule_id_found(self):
         # Insert user and builder, then schedule

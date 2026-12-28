@@ -101,6 +101,9 @@ describe('a project with a slash in its name', () => {
     cy.intercept('v1/projects/AC/DC/category_links', {
       fixture: 'category_links_alien.json',
     }).as('categoryLinks');
+    cy.intercept('v1/projects/AC/DC/category_links/sorted', {
+      fixture: 'category_links_sorted_alien.json',
+    });
     cy.intercept(
       {
         pathname: '/v1/projects/AC/DC/articles',
@@ -108,6 +111,13 @@ describe('a project with a slash in its name', () => {
       },
       { fixture: 'articles_alien_top_fa.json' }
     );
+    cy.intercept(
+      {
+        pathname: '/v1/projects/AC/DC/articles',
+        query: { importance: 'Top-Class', quality: 'B-Class' },
+      },
+      { fixture: 'articles_alien_top_b.json' }
+    ).as('filteredArticles');
   });
 
   it('opens from the search, then its article list', () => {
@@ -136,5 +146,13 @@ describe('a project with a slash in its name', () => {
     cy.contains('h2', 'AC/DC articles');
     cy.get('tbody tr').should('have.length.greaterThan', 0);
     cy.wait('@categoryLinks');
+
+    cy.get('#importanceSelect').should('have.value', 'Top-Class');
+    cy.get('#qualitySelect').should('have.value', 'FA-Class').select('B');
+    cy.get('#updateRating').click();
+
+    cy.wait('@filteredArticles');
+    cy.location('hash').should('match', /^#\/project\/AC%2FDC\/articles\?/);
+    cy.contains('tbody tr', 'Alien: Covenant');
   });
 });

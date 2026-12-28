@@ -275,6 +275,7 @@ MAX_NUMBER_OF_REPETITIONS = 52
 
 
 def _is_int_in_range(value, min_value, max_value):
+    # bool is a subclass of int, but True/False are not valid counts.
     return (
         isinstance(value, int)
         and not isinstance(value, bool)
@@ -283,6 +284,7 @@ def _is_int_in_range(value, min_value, max_value):
 
 
 def _is_valid_scheduled_repetitions(scheduled_repetitions):
+    """Checks scheduled_repetitions before any Zimfarm work is started."""
     if not isinstance(scheduled_repetitions, dict):
         return False
     email = scheduled_repetitions.get("email")
