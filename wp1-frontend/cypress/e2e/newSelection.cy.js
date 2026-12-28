@@ -371,7 +371,13 @@ describe('the new WikiProject query selection page', () => {
   });
 
   it('labels the WikiProject input', () => {
+    cy.get('#query-wikiproject label').should('not.have.attr', 'for');
     cy.get('button[aria-label="Remove Alien"]').click();
+    cy.get('#query-wikiproject label').should(
+      'have.attr',
+      'for',
+      'query-wikiproject-input'
+    );
     cy.get('#query-wikiproject label').click();
     cy.focused().should('have.id', 'query-wikiproject-input');
   });

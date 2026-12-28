@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-3.5">
     <div id="query-wikiproject">
       <label
-        for="query-wikiproject-input"
+        :for="modelValue.wikiproject ? null : 'query-wikiproject-input'"
         class="mb-1 block text-xs font-medium text-ink-2"
         >WikiProject</label
       >
