@@ -1,9 +1,12 @@
 import attr
+from pymysql.connections import Connection
 
 from wp1.models.wp10.move import Move
 
 
-def get_move(wp10db, timestamp, old_namespace, old_article):
+def get_move(
+    wp10db: Connection, timestamp: bytes, old_namespace: int, old_article: bytes
+) -> Move | None:
     with wp10db.cursor() as cursor:
         args_dict = {
             "m_timestamp": timestamp,
@@ -23,7 +26,7 @@ def get_move(wp10db, timestamp, old_namespace, old_article):
         return Move(**db_move) if db_move else None
 
 
-def insert(wp10db, move):
+def insert(wp10db: Connection, move: Move) -> None:
     with wp10db.cursor() as cursor:
         cursor.execute(
             """

@@ -63,6 +63,13 @@ of text than an actual article name.",
         actual = simple_test_builder.build("text/tab-separated-values", **params)
         self.assertEqual(b"Eiffel_Tower\nStatue_of_Liberty\nLibertas", actual)
 
+    def test_build_ignores_blank_url_titles(self):
+        params = {
+            "list": ["Mars", "https://en.wikipedia.org/wiki/%20", "Venus"],
+        }
+        actual = SimpleBuilder().build("text/tab-separated-values", **params)
+        self.assertEqual(b"Mars\nVenus", actual)
+
     def test_build_unrecognized_content_type(self):
         simple_test_builder = SimpleBuilder()
         with self.assertRaises(Wp1FatalSelectionError):
@@ -177,9 +184,28 @@ of text than an actual article name.",
 
     def test_validate_empty_items(self):
         simple_test_builder = SimpleBuilder()
-        params = {"list": []}
-        actual = simple_test_builder.validate(**params)
-        self.assertEqual(([], [], ["Empty List"]), actual)
+        for items in (
+            [],
+            ["   "],
+            ["# Heading"],
+            ["# Heading", "   "],
+            ["https://en.wikipedia.org/wiki/"],
+            ["https://en.wikipedia.org/w/index.php?title="],
+            ["https://en.wikipedia.org/wiki/_"],
+            ["https://en.wikipedia.org/wiki/%20%5F"],
+        ):
+            with self.subTest(items=items):
+                actual = simple_test_builder.validate(list=items)
+                self.assertEqual(([], [], ["Empty List"]), actual)
+
+    def test_materialize_disallows_comment_only_list(self):
+        self.builder.b_params = '{"list":["# Heading","   "]}'
+        SimpleBuilder().materialize(
+            self.s3, self.wp10db, self.builder, "text/tab-separated-values", 1
+        )
+        actual = get_first_selection(self.wp10db)
+        self.assertEqual(b"CAN_RETRY", actual.s_status)
+        self.s3.upload_fileobj.assert_not_called()
 
     def test_validate_whitespace_lines_ignored(self):
         simple_builder_test = SimpleBuilder()

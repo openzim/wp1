@@ -14,6 +14,7 @@ from wp1 import constants, maintenance
 from wp1.config import get_settings
 from wp1.environment import Environment
 from wp1.logic import rating as logic_rating
+from wp1.selection_tools import run as selection_tools_run
 
 # Keeps the (slow) all-projects assessment-numbers query warm in the cache.
 # The underlying ratings data is rebuilt once per day by the update that
@@ -55,5 +56,24 @@ if get_settings().ENV == Environment.PRODUCTION:
         "maintenance",
         cron="0 5 * * *",
         job_timeout=constants.JOB_TIMEOUT,
+        failure_ttl=constants.JOB_FAILURE_TTL,
+    )
+
+# The monthly selection lists, run by the selection-tools service. Daily, since
+# each job carries on the month's run until every language is built (see
+# wp1/selection_tools/run.py). Only scheduled once there is somewhere to upload
+# the lists to.
+if (
+    get_settings().ENV == Environment.PRODUCTION
+    and get_settings().SELECTION_TOOLS_UPLOAD_TARGET
+):
+    cron.register(
+        selection_tools_run.run_monthly,
+        selection_tools_run.QUEUE,
+        cron="0 14 * * *",
+        job_timeout=selection_tools_run.JOB_TIMEOUT,
+        # A job still queued when the next is enqueued is dropped, so a run
+        # that takes days leaves one job waiting, not one per day.
+        ttl=60 * 60 * 23,
         failure_ttl=constants.JOB_FAILURE_TTL,
     )

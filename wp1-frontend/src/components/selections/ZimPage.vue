@@ -497,31 +497,79 @@ export default {
       ],
     };
   },
+  beforeCreate: function () {
+    this.loadSeq = 0;
+  },
   created: async function () {
-    await this.getBuilder();
-    await this.getStatus();
-    if (this.$route.query.expired) {
-      this.forceExpiredDisplay = true;
-    }
-    await this.loadUserEmail();
-    this.ready = true;
+    await this.loadBuilder();
   },
   beforeUnmount: function () {
+    this.loadSeq += 1;
     this.stopProgressPolling();
   },
   methods: {
-    loadUserEmail: async function () {
+    resetState: function () {
+      this.stopProgressPolling();
+      this.ready = false;
+      this.builder = null;
+      this.zimTitle = '';
+      this.articleCount = null;
+      this.maxArticleCount = null;
+      this.description = '';
+      this.errors = [];
+      this.errorUrl = '';
+      this.isDeleted = false;
+      this.longDescription = '';
+      this.notFound = false;
+      this.forbidden = false;
+      this.noArticleCount = false;
+      this.errorHttpStatus = null;
+      this.processing = false;
+      this.serverError = false;
+      this.status = null;
+      this.success = true;
+      this.activeSchedule = null;
+      this.deletingSchedule = false;
+      this.schedulingEnabled = false;
+      this.repetitionPeriodInMonths = 1;
+      this.numberOfRepetitions = 1;
+      this.forceExpiredDisplay = Boolean(this.$route.query.expired);
+      this.flavour = '';
+    },
+    loadBuilder: async function () {
+      this.loadSeq += 1;
+      const seq = this.loadSeq;
+      this.resetState();
+      if (!this.builderId) {
+        return;
+      }
+      await this.getBuilder(seq);
+      if (seq !== this.loadSeq) {
+        return;
+      }
+      await this.getStatus(seq);
+      if (seq !== this.loadSeq) {
+        return;
+      }
+      await this.loadUserEmail(seq);
+      if (seq !== this.loadSeq) {
+        return;
+      }
+      this.ready = true;
+    },
+    loadUserEmail: async function (seq = this.loadSeq) {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/oauth/email`, {
         credentials: 'include',
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.email && !this.scheduleEmail) {
-          this.scheduleEmail = data.email;
-        }
+      if (seq !== this.loadSeq || !res.ok) {
+        return;
+      }
+      const data = await res.json();
+      if (seq === this.loadSeq && data && data.email && !this.scheduleEmail) {
+        this.scheduleEmail = data.email;
       }
     },
-    getBuilder: async function () {
+    getBuilder: async function (seq = this.loadSeq) {
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/builders/${this.builderId}`,
         {
@@ -529,6 +577,9 @@ export default {
           credentials: 'include',
         }
       );
+      if (seq !== this.loadSeq) {
+        return;
+      }
       if (response.status == 404) {
         this.notFound = true;
       } else if (response.status == 403) {
@@ -538,21 +589,28 @@ export default {
         this.errorHttpStatus = response.status;
       } else {
         this.notFound = false;
-        this.builder = await response.json();
+        const data = await response.json();
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        this.builder = data;
         if (this.builder && this.builder.name) {
           this.zimTitle = this.truncateToLength(
             this.builder.name,
             this.maxTitleLength
           );
         }
-        await this.getArticleCount();
+        await this.getArticleCount(seq);
       }
     },
-    getStatus: async function () {
+    getStatus: async function (seq = this.loadSeq) {
       const url = `${import.meta.env.VITE_API_URL}/builders/${
         this.builderId
       }/zim/status`;
       const response = await fetch(url, { credentials: 'include' });
+      if (seq !== this.loadSeq) {
+        return;
+      }
 
       if (!response.ok) {
         this.success = false;
@@ -563,6 +621,9 @@ export default {
       }
 
       const data = await response.json();
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.status = data.status;
       this.isDeleted = data.is_deleted;
       this.activeSchedule = data.active_schedule;
@@ -577,7 +638,7 @@ export default {
         this.startProgressPolling();
       }
     },
-    getArticleCount: async function () {
+    getArticleCount: async function (seq = this.loadSeq) {
       const url = `${import.meta.env.VITE_API_URL}/builders/${
         this.builderId
       }/selection/latest/article_count`;
@@ -585,6 +646,9 @@ export default {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
       });
+      if (seq !== this.loadSeq) {
+        return;
+      }
 
       if (!response.ok) {
         this.noArticleCount = true;
@@ -592,6 +656,9 @@ export default {
         return;
       }
       const data = await response.json();
+      if (seq !== this.loadSeq) {
+        return;
+      }
 
       this.articleCount = data.selection.article_count;
       this.maxArticleCount = data.selection.max_article_count;
@@ -627,6 +694,7 @@ export default {
       }/zim`;
 
       this.processing = true;
+      const seq = this.loadSeq;
       const payload = {
         title: this.zimTitle,
         description: this.description,
@@ -653,22 +721,30 @@ export default {
         credentials: 'include',
         body: JSON.stringify(payload),
       });
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.processing = false;
 
       if (!response.ok) {
-        this.success = false;
         const fallback = `Request failed (HTTP ${response.status})`;
+        let errors;
         try {
           const data = await response.json();
-          this.errors = data.error_messages || [data.error || fallback];
+          errors = data.error_messages || [data.error || fallback];
         } catch (e) {
-          this.errors = [fallback];
+          errors = [fallback];
         }
+        if (seq !== this.loadSeq) {
+          return;
+        }
+        this.success = false;
+        this.errors = errors;
         return;
       }
 
       this.forceExpiredDisplay = false;
-      await this.getStatus();
+      await this.getStatus(seq);
     },
     validateInput: function (field, maxLength) {
       if (this.graphemeCount(this[field]) > maxLength) {
@@ -713,6 +789,7 @@ export default {
     deleteSchedule: async function () {
       if (!this.activeSchedule) return;
 
+      const seq = this.loadSeq;
       this.deletingSchedule = true;
       try {
         const response = await fetch(
@@ -723,22 +800,33 @@ export default {
             credentials: 'include',
           }
         );
+        if (seq !== this.loadSeq) {
+          return;
+        }
 
         if (response.ok) {
           this.activeSchedule = null;
-          await this.getStatus();
+          await this.getStatus(seq);
         } else {
           const errorData = await response.json();
+          if (seq !== this.loadSeq) {
+            return;
+          }
           this.errors = errorData.error_messages || [
             `Failed to delete schedule (HTTP ${response.status})`,
           ];
           this.success = false;
         }
       } catch (error) {
+        if (seq !== this.loadSeq) {
+          return;
+        }
         this.errors = ['Failed to delete schedule: ' + error.message];
         this.success = false;
       } finally {
-        this.deletingSchedule = false;
+        if (seq === this.loadSeq) {
+          this.deletingSchedule = false;
+        }
       }
     },
     formatDate: function (dateString) {
@@ -781,7 +869,7 @@ export default {
   },
   watch: {
     builderId: function () {
-      this.getBuilder();
+      this.loadBuilder();
     },
   },
 };

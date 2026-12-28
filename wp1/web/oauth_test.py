@@ -84,6 +84,127 @@ class IdentifyTest(BaseWebTestcase):
             self.assertEqual(f"http://localhost:5173/#/update", rv.location)
 
     @override_settings(**TEST_OAUTH_SETTINGS)
+    def test_initiate_authorized_user_with_next_query(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = USER
+            rv = client.get(
+                "/v1/oauth/initiate?next=selections%2Fnew%3Fsource%3Dwikiproject_query"
+                "%26wikiproject%3DAlien"
+            )
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual(
+                "http://localhost:5173/#/selections/new"
+                "?source=wikiproject_query&wikiproject=Alien",
+                rv.location,
+            )
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
+    def test_initiate_authorized_user_with_leading_slash_and_query(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            for next_arg, expected in [
+                ("/update", "http://localhost:5173/#/update"),
+                (
+                    "selections/new?source=petscan",
+                    "http://localhost:5173/#/selections/new?source=petscan",
+                ),
+                ("/", "http://localhost:5173/#/"),
+            ]:
+                with self.subTest(next_arg=next_arg):
+                    with client.session_transaction() as sess:
+                        sess["user"] = USER
+                    rv = client.get(f"/v1/oauth/initiate?next={next_arg}")
+                    self.assertEqual("302 FOUND", rv.status)
+                    self.assertEqual(expected, rv.location)
+
+    def test_initiate_rejects_open_redirect_next_paths(self):
+        malicious_next_values = [
+            "https://evil.com",
+            "http://evil.com/login",
+            "//evil.com",
+            "///evil.com",
+            r"/\evil.com",
+            r"\\evil.com",
+            ".evil.com",
+            "@evil.com",
+            ":8080@evil.com",
+            "javascript:alert(1)",
+            "https:evil.com",
+            "../other",
+            "a/../b",
+            "update\r\nLocation: https://evil.com",
+        ]
+        homepages = [
+            "http://localhost:5173/#/",
+            "https://wp1.openzim.org/",
+            "https://wp1.openzim.org",
+        ]
+        for homepage in homepages:
+            settings = {**TEST_OAUTH_SETTINGS, "CLIENT_HOMEPAGE": homepage}
+            with override_settings(**settings):
+                app = create_app()
+                with app.test_client() as client:
+                    for next_arg in malicious_next_values:
+                        with self.subTest(homepage=homepage, next_arg=next_arg):
+                            with client.session_transaction() as sess:
+                                sess["user"] = USER
+                            rv = client.get(
+                                "/v1/oauth/initiate",
+                                query_string={"next": next_arg},
+                            )
+                            self.assertEqual("302 FOUND", rv.status)
+                            self.assertEqual(homepage, rv.location)
+
+    def test_initiate_single_leading_slash_without_fragment_homepage(self):
+        for homepage, expected in [
+            ("https://wp1.openzim.org/", "https://wp1.openzim.org/evil.com"),
+            ("https://wp1.openzim.org", "https://wp1.openzim.org/evil.com"),
+        ]:
+            settings = {**TEST_OAUTH_SETTINGS, "CLIENT_HOMEPAGE": homepage}
+            with override_settings(**settings):
+                app = create_app()
+                with app.test_client() as client:
+                    with client.session_transaction() as sess:
+                        sess["user"] = USER
+                    rv = client.get("/v1/oauth/initiate?next=/evil.com")
+                    self.assertEqual("302 FOUND", rv.status)
+                    self.assertEqual(expected, rv.location)
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
+    @patch("wp1.web.oauth.get_handshaker", lambda: handshaker)
+    def test_complete_ignores_unsafe_session_next_path(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["request_token"] = REQUEST_TOKEN
+                sess["next_path"] = "https://evil.com"
+            rv = client.get("/v1/oauth/complete?query_string")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual("http://localhost:5173/#/", rv.location)
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
+    def test_initiate_whitespace_next_path_redirects_to_homepage(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = USER
+            rv = client.get("/v1/oauth/initiate?next=   ")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual("http://localhost:5173/#/", rv.location)
+
+    @override_settings(**{**TEST_OAUTH_SETTINGS, "CLIENT_HOMEPAGE": None})
+    def test_initiate_missing_homepage_falls_back_to_root(self):
+        self.app = create_app()
+        with self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = USER
+            rv = client.get("/v1/oauth/initiate?next=https://evil.com")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual("/", rv.location)
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
     def test_complete_unauthorized_user(self):
         self.app = create_app()
         with self.app.test_client() as client:
@@ -163,6 +284,24 @@ class IdentifyTest(BaseWebTestcase):
             with wp10db.cursor() as cursor:
                 cursor.execute("SELECT * FROM users WHERE u_id = 1234")
                 self.assertNotEqual(None, cursor.fetchone())
+
+    @override_settings(**TEST_OAUTH_SETTINGS)
+    @patch("wp1.web.oauth.get_handshaker", lambda: handshaker)
+    def test_initiate_then_complete_with_next_query(self):
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            rv = client.get(
+                "/v1/oauth/initiate?next=selections%2Fnew%3Fsource%3Dwikiproject_query"
+                "%26wikiproject%3DAlien"
+            )
+            self.assertEqual(REDIRECT, rv.location)
+            rv = client.get("/v1/oauth/complete?query_string")
+            self.assertEqual("302 FOUND", rv.status)
+            self.assertEqual(
+                "http://localhost:5173/#/selections/new"
+                "?source=wikiproject_query&wikiproject=Alien",
+                rv.location,
+            )
 
     @override_settings(**TEST_OAUTH_SETTINGS)
     def test_identify_authorized_user(self):

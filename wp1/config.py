@@ -57,6 +57,21 @@ def _getenv_int(key, *, default=None, required=False):
         )
 
 
+def _getenv_bool(key):
+    value = _getenv(key)
+    if value is None:
+        return None
+    normalized = value.strip().lower()
+    if normalized in ("1", "true", "yes", "on"):
+        return True
+    if normalized in ("0", "false", "no", "off"):
+        return False
+    raise RuntimeError(
+        f"Invalid boolean value for {key}: '{value}'. Use true or false. "
+        f"Check your .env file or environment."
+    )
+
+
 def _getenv_list(key, *, default=None, separator=","):
     value = _getenv(key)
     if value is None:
@@ -133,7 +148,7 @@ def _field(
 ):
     """A Settings field carrying its env schema in attrs metadata.
 
-    kind: "str" | "int" | "list" | "env" (the Environment enum) | "code"
+    kind: "str" | "int" | "bool" | "list" | "env" (the Environment enum) | "code"
       ("code" fields are not env-backed and are skipped by both from_env
       and the example generator).
     env_key: environment variable name; defaults to the attribute name.
@@ -363,6 +378,16 @@ class Settings:
         section="Zimfarm",
         required_in_production=True,
     )
+    ZIMFARM_UI_URL: str | None = _field(
+        None,
+        section="Zimfarm",
+        commented=True,
+        help=(
+            "Base URL of the Zim Farm web UI, e.g. https://farm.openzim.org.\n"
+            "When set, failed ZIM tasks link to the task's pipeline page there\n"
+            "instead of the raw API response."
+        ),
+    )
     ZIMFARM_AUTH_MODE: str = _field(
         "local",
         section="Zimfarm",
@@ -446,8 +471,63 @@ class Settings:
         os.path.join(tempfile.gettempdir(), "pageviews"),
         section="File paths",
         help=(
-            "Path where the pageviews.bz2 file (~3GB) will be downloaded and "
-            "cached.\nThis file is used to calculate article view statistics."
+            "Directory where the monthly pageviews dump (3-6 GB) is downloaded, "
+            "cached and\nsplit into one file per Wikipedia (about as much again). "
+            "It is used to\ncalculate article view statistics."
+        ),
+    )
+
+    # --- Selection tools ---
+    SELECTION_TOOLS_DATA_DIR: str = _field(
+        os.path.join(tempfile.gettempdir(), "wp1-selection-tools"),
+        section="Selection tools",
+        help=(
+            "Working directory of the selection list builds: each wiki's "
+            "output until it is\nuploaded, and enwiki's lists that the other "
+            "wikis are translated from."
+        ),
+    )
+    SELECTION_TOOLS_UPLOAD_TARGET: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "Where the built lists are copied with scp, as user@host:port:path "
+            "(or\nuser@host::path for port 22). Setting it also schedules the "
+            "monthly build in\nproduction (cron_config.py). Production: "
+            "wp1-selection-tools@wp1.download.openzim.org:30422:/data/wp1/"
+        ),
+    )
+    SELECTION_TOOLS_USE_BETA_NAMING: bool = _field(
+        True,
+        kind="bool",
+        section="Selection tools",
+        help=(
+            "Publish each wiki under a trial name, <lang>wikinew_<YYYY-MM> "
+            "instead of\n<lang>wiki_<YYYY-MM>, so a trial run sits next to the "
+            "Perl selection tools'\noutput instead of overwriting it. Set to "
+            "false to cut over."
+        ),
+    )
+    SELECTION_TOOLS_SLACK_WEBHOOK_URL: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "Slack incoming webhook the monthly build posts to (#wp1 in "
+            "production): when a\nmonth is built, when a wiki is given up on, "
+            "and when a month is late.\nUnset: nothing is posted."
+        ),
+    )
+    SELECTION_TOOLS_SSH_KEY: str | None = _field(
+        None,
+        section="Selection tools",
+        help="Private key for the upload. Unset: ssh's default keys.",
+    )
+    SELECTION_TOOLS_KNOWN_HOSTS: str | None = _field(
+        None,
+        section="Selection tools",
+        help=(
+            "known_hosts file holding the upload host's key, which is always "
+            "checked.\nUnset: ssh's default known_hosts."
         ),
     )
 
@@ -511,6 +591,8 @@ def _read_field(f):
         return _UNSET
     if kind == "int":
         return _getenv_int(key)
+    if kind == "bool":
+        return _getenv_bool(key)
     if kind == "list":
         return _getenv_list(key)
     return _getenv(key)
@@ -692,6 +774,10 @@ _SECTION_DOCS = {
         "are ready. Not required for development."
     ),
     "File paths": "",
+    "Selection tools": (
+        "The monthly selection lists (wp1/selection_tools), built by the "
+        "selection-tools\nservice. See docker/selection-tools/README.md."
+    ),
     "Update process": "",
     "Logging": (
         "Configuration for the root logger. Logging is always done to "
@@ -708,6 +794,8 @@ def _example_value(f):
         return "development"
     if f.metadata["kind"] == "list":
         return ",".join(default)
+    if f.metadata["kind"] == "bool":
+        return "true" if default else "false"
     if default is None:
         return ""
     return str(default)

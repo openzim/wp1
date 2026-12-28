@@ -18,7 +18,10 @@ has more all-time edits than any other account on English Wikipedia. It:
   browsable quality × importance tables, with nightly updates posted back
   on-wiki as [project tables](https://en.wikipedia.org/wiki/User:WP_1.0_bot/Tables/Project/Catholicism)
   and change logs. Log headings appear only on the log page itself, not in
-  the table of contents of pages that transclude it.
+  the table of contents of pages that transclude it. Each project also gets a
+  list of its articles waiting for
+  [New Pages Patrol](https://en.wikipedia.org/wiki/Wikipedia:New_pages_patrol)
+  review, at `User:WP 1.0 bot/Tables/Project/<Project>/NPP`.
 - Lets users build **selections** — custom article lists defined by
   WikiProject, [Petscan](https://petscan.wmcloud.org/),
   [SPARQL](https://query.wikidata.org/), combinations thereof, or plain lists
@@ -72,16 +75,16 @@ platforms may not be fully supported.
 
 ## Repository tour
 
-| Path                                      | What it is                                                                                                                                                       |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`wp1/`](wp1/)                            | The Python backend: `wp1/logic` (business logic), `wp1/web` (Flask API), RQ jobs, and the update engine. Runs only inside the Docker images.                     |
-| [`wp1-frontend/`](wp1-frontend/README.md) | The Vue 3 + Vite + Tailwind frontend.                                                                                                                            |
-| [`docker/`](docker/README.md)             | One subdirectory per Docker image (production and dev), including the local [Zimfarm](docker/zimfarm/README.md) and the [dev database](docker/dev-db/README.md). |
-| [`db/`](db/README.md)                     | YoYo database migrations for the `enwp10` database.                                                                                                              |
-| [`scripts/util/`](scripts/util/README.md) | Development helpers: test runner, type checker, dev-data seeder, parallel worktree stacks.                                                                       |
-| [`scripts/wp1/`](scripts/wp1/README.md)   | Production deploy, rollback, and operational scripts.                                                                                                            |
-| [`docs/`](docs/)                          | The [mkdocs](https://www.mkdocs.org/) sources for [wp1.readthedocs.io](https://wp1.readthedocs.io/en/latest/).                                                   |
-| [`cron_config.py`](cron_config.py)        | The recurring production jobs (nightly update enqueues, table rebuilds, cache warming), scheduled by RQ's cron scheduler.                                        |
+| Path                                      | What it is                                                                                                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`wp1/`](wp1/)                            | The Python backend: `wp1/logic` (business logic), `wp1/web` (Flask API), RQ jobs, and the update engine. Runs only inside the Docker images.                                               |
+| [`wp1-frontend/`](wp1-frontend/README.md) | The Vue 3 + Vite + Tailwind frontend.                                                                                                                                                      |
+| [`docker/`](docker/README.md)             | One subdirectory per Docker image (production and dev), including the local [Zimfarm](docker/zimfarm/README.md) and the [dev database](docker/dev-db/README.md).                           |
+| [`db/`](db/README.md)                     | YoYo database migrations for the `enwp10` database.                                                                                                                                        |
+| [`scripts/util/`](scripts/util/README.md) | Development helpers: test runner, type checker, dev-data seeder, parallel worktree stacks.                                                                                                 |
+| [`scripts/wp1/`](scripts/wp1/README.md)   | Production deploy, rollback, and operational scripts.                                                                                                                                      |
+| [`docs/`](docs/)                          | The [mkdocs](https://www.mkdocs.org/) sources for [wp1.readthedocs.io](https://wp1.readthedocs.io/en/latest/).                                                                             |
+| [`cron_config.py`](cron_config.py)        | The recurring production jobs (nightly update enqueues, table rebuilds, cache warming, the [monthly selection lists](docker/selection-tools/README.md)), scheduled by RQ's cron scheduler. |
 
 ## Development
 
@@ -210,6 +213,16 @@ Docker services are needed, just the frontend served on port 5173:
 cd wp1-frontend
 pnpm dev                  # or: pnpm build --mode staging && python3 -m http.server 5173 --directory dist/
 pnpm exec cypress run     # in another terminal; `cypress open` for the GUI
+```
+
+Reusable components (`Autocomplete`, `RatingSelect`, `StatusDot`, …) also have
+Cypress component tests in `wp1-frontend/cypress/component/`. These mount one
+component at a time and start their own Vite dev server, so stop anything else
+on port 5173 first:
+
+```bash
+cd wp1-frontend
+pnpm exec cypress run --component    # `cypress open --component` for the GUI
 ```
 
 See [wp1-frontend/README.md](wp1-frontend/README.md) for more on the frontend,

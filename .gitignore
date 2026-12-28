@@ -40,3 +40,7 @@ id_rsa
 
 # Flask session
 flask_session/
+
+# Selection tools
+pageviews
+/data

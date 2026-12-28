@@ -44,6 +44,41 @@ services:
       redis:
         condition: service_healthy
 
+  selection-tools:
+    # The monthly selection lists, from the workers image. See
+    # docker/selection-tools/README.md.
+    image: ghcr.io/openzim/wp1-workers:release
+    container_name: wp1bot-selection-tools
+    command: supervisord -c /usr/src/app/docker/selection-tools/supervisord.conf -n
+    env_file:
+      # See the comment on the workers service.
+      - /data/wp1bot/wp1.env
+    environment:
+      # Container paths of the volumes below.
+      - FILE_PATH_PAGEVIEWS=/var/data/selection-tools/pageviews
+      - SELECTION_TOOLS_DATA_DIR=/var/data/selection-tools/work
+      - SELECTION_TOOLS_SSH_KEY=/etc/selection-tools/ssh/id_ed25519
+      - SELECTION_TOOLS_KNOWN_HOSTS=/etc/selection-tools/ssh/known_hosts
+    volumes:
+      # On the large /data disk: about 8 GB of pageviews a month, plus each
+      # build's output until it is uploaded.
+      - /data/wp1bot/selection-tools/data/:/var/data/selection-tools/
+      - /data/wp1bot/selection-tools/ssh/:/etc/selection-tools/ssh/:ro
+      - /srv/log/wp1bot/:/var/log/wp1bot/
+    # The enwiki build is estimated at 5.6 to 8.3 GB.
+    mem_limit: 12g
+    links:
+      - redis
+    logging:
+      driver: 'json-file'
+      options:
+        max-file: '2'
+        max-size: '10m'
+    restart: always
+    depends_on:
+      redis:
+        condition: service_healthy
+
   web:
     image: ghcr.io/openzim/wp1-web:release
     container_name: wp1bot-web
@@ -104,9 +139,11 @@ services:
       - 80:80
       - 443:443
     logging:
-      driver: 'none'
+      # Keep a bounded amount of logs for diagnosing proxy/certificate issues.
+      driver: 'json-file'
       options:
-        max-size: '10k'
+        max-file: '2'
+        max-size: '10m'
     restart: always
 
   letsencrypt:
@@ -120,9 +157,11 @@ services:
       - '/var/local/vhost.d:/etc/nginx/vhost.d'
       - '/data/html:/usr/share/nginx/html'
     logging:
-      driver: 'none'
+      # Keep a bounded amount of logs for diagnosing proxy/certificate issues.
+      driver: 'json-file'
       options:
-        max-size: '10k'
+        max-file: '2'
+        max-size: '10m'
     restart: always
 
   backup:

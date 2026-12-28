@@ -1,3 +1,5 @@
+import urllib.parse
+
 import attr
 import flask
 from flask import jsonify, session
@@ -49,12 +51,81 @@ def create_user_session(identity, access_token):
     }
 
 
+def _has_disallowed_chars(value):
+    return "\\" in value or any(ord(c) < 32 or ord(c) == 127 for c in value)
+
+
+def _parse_next_path(next_path):
+    """Normalize and validate next_path as a safe relative path, or return None."""
+    if not isinstance(next_path, str):
+        return None
+    cleaned = next_path.strip()
+    if not cleaned or cleaned.startswith("//") or _has_disallowed_chars(cleaned):
+        return None
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme or parsed.netloc:
+        return None
+    relative = cleaned.removeprefix("/")
+    if not relative or relative.startswith((".", "@", ":")):
+        return None
+    return relative
+
+
+def _is_same_origin(parsed_target, parsed_home):
+    """Return True if parsed_target preserves the HTTP(S) origin of parsed_home."""
+    if parsed_target.scheme not in ("http", "https"):
+        return False
+    return (
+        parsed_target.scheme,
+        parsed_target.netloc,
+        parsed_target.username,
+        parsed_target.password,
+    ) == (
+        parsed_home.scheme,
+        parsed_home.netloc,
+        parsed_home.username,
+        parsed_home.password,
+    )
+
+
+def _is_safe_path_and_fragment(parsed_target, parsed_home):
+    """Return True if parsed_target stays within parsed_home path and fragment."""
+    if "//" in parsed_target.path or ".." in parsed_target.path.split("/"):
+        return False
+    if not parsed_target.path.startswith(parsed_home.path or "/"):
+        return False
+    if not parsed_home.fragment:
+        return True
+    return parsed_target.fragment.startswith(
+        parsed_home.fragment
+    ) and ".." not in parsed_target.fragment.split("/")
+
+
+def _safe_redirect_url(homepage_url, next_path):
+    """Build a redirect URL under homepage_url, falling back on unsafe next_path."""
+    if not homepage_url or not isinstance(homepage_url, str):
+        return "/"
+    relative_next = _parse_next_path(next_path)
+    if not relative_next:
+        return homepage_url
+
+    base = homepage_url if homepage_url.endswith("/") else f"{homepage_url}/"
+    candidate = f"{base}{relative_next}"
+
+    parsed_home = urllib.parse.urlparse(homepage_url)
+    parsed_target = urllib.parse.urlparse(candidate)
+    if not _is_same_origin(parsed_target, parsed_home):
+        return homepage_url
+    if not _is_safe_path_and_fragment(parsed_target, parsed_home):
+        return homepage_url
+
+    return candidate
+
+
 def redirect_after_login():
     next_path = session.pop("next_path", None)
     homepage_url = get_homepage_url()
-    if next_path:
-        return flask.redirect(f"{homepage_url}{str(next_path)}")
-    return flask.redirect(homepage_url)
+    return flask.redirect(_safe_redirect_url(homepage_url, next_path))
 
 
 @oauth.route("/initiate")

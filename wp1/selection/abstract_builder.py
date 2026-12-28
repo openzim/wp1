@@ -81,6 +81,8 @@ class AbstractBuilder:
                 s3=s3,
                 **params,
             )
+            if not selection.data:
+                raise Wp1FatalSelectionError("Selection produced no articles")
             selection.s_article_count = selection.data.count(b"\n") + 1
         except Wp1RetryableSelectionError as e:
             logger.exception("Error materializing builder id=%s", builder.b_id)

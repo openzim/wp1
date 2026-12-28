@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 REGISTRY=ghcr.io/openzim
 IMAGES=(wp1-workers wp1-web wp1-frontend)
-CONTAINERS=(wp1bot-workers wp1bot-web wp1bot-frontend)
+CONTAINERS=(wp1bot-workers wp1bot-selection-tools wp1bot-web wp1bot-frontend)
 LAST_DEPLOY_FILE=.last-deploy
 POLL_INTERVAL=30
 POLL_TIMEOUT=$((45 * 60))

@@ -292,6 +292,18 @@ describe('the new selection page', () => {
       cy.visit('/#/selections/new');
       cy.contains('a', 'Sign in with Wikipedia');
     });
+
+    it('keeps the query string in the sign-in links', () => {
+      const next =
+        'next=selections%2Fnew%3Fsource%3Dwikiproject_query%26wikiproject%3DAlien';
+      cy.visit('/#/selections/new?source=wikiproject_query&wikiproject=Alien');
+      cy.contains('a', 'Sign in with Wikipedia')
+        .should('have.attr', 'href')
+        .and('include', next);
+      cy.contains('a', 'Login')
+        .should('have.attr', 'href')
+        .and('include', next);
+    });
   });
 });
 
@@ -351,5 +363,47 @@ describe('the new WikiProject query selection page', () => {
     cy.get('#saveListButton').click();
     cy.wait('@save');
     cy.url().should('include', '/selections/user/new-id-5');
+  });
+});
+
+describe('the new selection page with a suggested name', () => {
+  beforeEach(() => {
+    cy.intercept('v1/oauth/identify', { fixture: 'identity.json' }).as('login');
+    cy.intercept('v1/projects/Alien/table', {
+      fixture: 'project_table_alien.json',
+    }).as('table');
+  });
+
+  it('prefills the selection name from the name param', () => {
+    cy.visit(
+      '/#/selections/new?source=wikiproject_query&wikiproject=Alien' +
+        '&quality=B-Class&name=Alien%20B-Class'
+    );
+    cy.wait('@login');
+    cy.get('#name-input').should('have.value', 'Alien B-Class');
+  });
+
+  it('lets the user replace the suggested name', () => {
+    cy.intercept('POST', 'v1/builders/', (req) => {
+      expect(req.body.name).to.equal('My Alien list');
+      req.reply({
+        statusCode: 200,
+        body: { success: true, id: 'new-id-6', items: {} },
+      });
+    }).as('save');
+    cy.visit(
+      '/#/selections/new?source=wikiproject_query&wikiproject=Alien' +
+        '&quality=B-Class&name=Alien%20B-Class'
+    );
+    cy.wait('@login');
+    cy.get('#name-input').clear().type('My Alien list');
+    cy.get('#saveListButton').click();
+    cy.wait('@save');
+  });
+
+  it('leaves the name empty without the name param', () => {
+    cy.visit('/#/selections/new?source=simple');
+    cy.wait('@login');
+    cy.get('#name-input').should('have.value', '');
   });
 });

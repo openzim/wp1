@@ -98,8 +98,9 @@ describe('the zim file creation page', () => {
             cy.get('#zimtitle').clear();
             cy.get('#desc').type('The description');
             cy.get('#request').click();
+            // Validation runs before onSubmit's first await, so once the
+            // error shows, no request can still be on its way.
             cy.contains('Please provide a title');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
@@ -137,7 +138,6 @@ describe('the zim file creation page', () => {
             cy.contains(
               'Long description must differ from description and not be shorter'
             ).should('be.visible');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
@@ -150,7 +150,6 @@ describe('the zim file creation page', () => {
             cy.contains(
               'Long description must differ from description and not be shorter'
             ).should('be.visible');
-            cy.wait(400);
             cy.get('@create.all').then((interceptions) => {
               expect(interceptions).to.have.length(0);
             });
@@ -581,6 +580,125 @@ describe('the zim file creation page', () => {
       it('displays the 403 text', () => {
         cy.contains('403 Forbidden').should('be.visible');
         cy.contains('belongs to another user').should('be.visible');
+      });
+    });
+
+    describe('when navigating between builders', () => {
+      it('stops polling and resets stale status, errors, and schedule state', () => {
+        cy.clock(Date.now(), ['setInterval', 'clearInterval']);
+
+        let status1Calls = 0;
+        let status2Calls = 0;
+
+        cy.intercept('GET', 'v1/builders/1', {
+          fixture: 'simple_builder.json',
+        }).as('builder1');
+        cy.intercept('GET', 'v1/builders/1/selection/latest/article_count', {
+          selection: {
+            id: '1',
+            article_count: 1000,
+            max_article_count: 50000,
+          },
+        }).as('count1');
+        cy.intercept('GET', 'v1/builders/1/zim/status', (req) => {
+          status1Calls += 1;
+          req.reply({
+            status: 'REQUESTED',
+            error_url: null,
+            is_deleted: false,
+            active_schedule: {
+              interval_months: 3,
+              next_generation_date: '2027-01-01',
+            },
+          });
+        }).as('status1');
+
+        cy.fixture('simple_builder.json').then((builder1) => {
+          cy.intercept('GET', 'v1/builders/2', {
+            ...builder1,
+            id: '2',
+            name: 'Builder 2',
+          }).as('builder2');
+        });
+        cy.intercept('GET', 'v1/builders/2/selection/latest/article_count', {
+          selection: {
+            id: '2',
+            article_count: 250,
+            max_article_count: 50000,
+          },
+        }).as('count2');
+        cy.intercept('GET', 'v1/builders/2/zim/status', (req) => {
+          status2Calls += 1;
+          req.reply({ fixture: 'zim_status_not_requested.json' });
+        }).as('status2');
+
+        cy.visit('/#/selections/1/zim');
+        cy.wait(['@builder1', '@count1', '@status1']);
+        cy.contains('Building…').should('be.visible');
+
+        // Navigate directly to builder 2 on the same ZimPage component.
+        cy.window().then((win) => {
+          win.location.hash = '#/selections/2/zim';
+        });
+
+        cy.wait(['@builder2', '@count2', '@status2']);
+        cy.get('#zimtitle').should('have.value', 'Builder 2');
+        cy.get('#request').should('be.visible');
+        cy.contains('Building…').should('not.exist');
+        cy.contains('Active schedule found').should('not.exist');
+
+        // Ensure builder 1's polling interval was stopped.
+        cy.then(() => {
+          const prev1 = status1Calls;
+          const prev2 = status2Calls;
+          cy.tick(31000);
+          cy.then(() => {
+            expect(status1Calls).to.eq(prev1);
+            expect(status2Calls).to.eq(prev2);
+          });
+        });
+      });
+
+      it('clears 404 error state when switching to a valid builder', () => {
+        cy.intercept('GET', 'v1/builders/missing', {
+          statusCode: 404,
+          body: '404 NOT FOUND',
+        }).as('missingBuilder');
+        cy.intercept('GET', 'v1/builders/missing/zim/status', {
+          statusCode: 404,
+          body: {},
+        }).as('missingStatus');
+
+        cy.fixture('simple_builder.json').then((builder1) => {
+          cy.intercept('GET', 'v1/builders/2', {
+            ...builder1,
+            id: '2',
+            name: 'Builder 2',
+          }).as('builder2');
+        });
+        cy.intercept('GET', 'v1/builders/2/selection/latest/article_count', {
+          selection: {
+            id: '2',
+            article_count: 250,
+            max_article_count: 50000,
+          },
+        }).as('count2');
+        cy.intercept('GET', 'v1/builders/2/zim/status', {
+          fixture: 'zim_status_not_requested.json',
+        }).as('status2');
+
+        cy.visit('/#/selections/missing/zim');
+        cy.wait('@missingBuilder');
+        cy.contains('404 Not Found').should('be.visible');
+
+        cy.window().then((win) => {
+          win.location.hash = '#/selections/2/zim';
+        });
+
+        cy.wait(['@builder2', '@count2', '@status2']);
+        cy.contains('404 Not Found').should('not.exist');
+        cy.get('#zimtitle').should('have.value', 'Builder 2');
+        cy.get('#request').should('be.visible');
       });
     });
   });

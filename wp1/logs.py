@@ -16,6 +16,7 @@ from wp1.logic import log as logic_log
 from wp1.logic.util import int_to_ns
 from wp1.models.wp10.log import Log
 from wp1.redis_db import connect as redis_connect
+from wp1.templates import commas
 from wp1.templates import env as jinja_env
 from wp1.time import get_current_datetime
 from wp1.wiki_db import connect as wiki_connect
@@ -135,29 +136,35 @@ def get_section_categories(logs_for_article):
     }
 
 
+def _log_page_key(log):
+    # The same title can be logged in several namespaces on the same day (an
+    # article and its category, or a draft moved onto an article's title), so
+    # the namespace is part of the key.
+    return (log.l_article, log.l_namespace)
+
+
 def get_section_data(wikidb, wp10db, project_name, dt, logs):
     l = defaultdict(defaultdict)
     for log in logs:
-        l[log.l_article][log.l_action.decode("utf-8")] = log
+        l[_log_page_key(log)][log.l_action.decode("utf-8")] = log
 
     moved_name = {}
-    for article, sublogs in l.items():
+    for art, sublogs in l.items():
         if "moved" not in sublogs:
             continue
         log = sublogs["moved"]
         move = move_target(
             wp10db, log.l_namespace, log.l_article, log.l_revision_timestamp
         )
-        moved_name[article] = name_for_article(wp10db, move["article"], move["ns"])
+        moved_name[art] = name_for_article(wp10db, move["article"], move["ns"])
 
-    uniq_names = set((log.l_article, log.l_namespace) for log in logs)
-    name = dict((n[0], name_for_article(wp10db, n[0], n[1])) for n in uniq_names)
-    talk = dict((n[0], talk_page_for_article(wp10db, n[0], n[1])) for n in uniq_names)
+    name = dict((art, name_for_article(wp10db, *art)) for art in l)
+    talk = dict((art, talk_page_for_article(wp10db, *art)) for art in l)
 
     revid = defaultdict(defaultdict)
     talk_revid = defaultdict(defaultdict)
     for log in logs:
-        art = log.l_article
+        art = _log_page_key(log)
         action = log.l_action.decode("utf-8")
         if art in moved_name:
             continue
@@ -187,10 +194,14 @@ def get_section_data(wikidb, wp10db, project_name, dt, logs):
 
 def section_for_date(wikidb, wp10db, project_name, dt, logs):
     if len(logs) > MAX_LOGS_PER_DAY:
-        return [
-            "The log for today is too large to upload. It contains %s entries."
-            % len(logs)
-        ]
+        # Keep the date heading, so the section still says which day it is
+        # for, like the ones rendered from log_section.jinja2.
+        return (
+            "<noinclude>\n=== %s ===\n</noinclude>\n"
+            "The log for this date is too large to upload. "
+            "It contains %s entries.\n"
+            % (dt.strftime(LOG_DATE_FORMAT), commas(len(logs)))
+        )
 
     template_data = get_section_data(wikidb, wp10db, project_name, dt, logs)
     template = jinja_env.get_template("log_section.jinja2")

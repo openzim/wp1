@@ -12,7 +12,8 @@ Deploys are done with `deploy.sh`, run from a local checkout:
 ```
 
 This deploys the current `origin/main`. It requires push access to this
-repository and ssh access (with sudo) to the production box,
+repository, an authenticated [GitHub CLI](https://cli.github.com/) (`gh`),
+and ssh access (with sudo) to the production box,
 `mwcurator-b.mwoffliner.eqiad1.wikimedia.cloud` (override with the
 `WP1_DEPLOY_HOST` environment variable; see
 [SSH access](#ssh-access-to-the-production-box) below for one-time
@@ -24,6 +25,11 @@ setup). The script:
   [publish workflow](https://github.com/openzim/wp1/actions/workflows/publish.yml),
   which builds and pushes the `wp1-workers`, `wp1-web` and
   `wp1-frontend` docker images.
+- Waits for that workflow run to finish, and stops with the run's URL
+  if it fails. If the image build for this commit already failed on an
+  earlier deploy attempt, the push starts no new run, so the script
+  re-runs the failed jobs instead (useful for transient failures; a
+  real build failure needs a fix on `main` and a new deploy).
 - Runs `deploy-remote.sh` on the production box (after a
   `git pull` there, so the remote script is the version being
   deployed), which:
@@ -40,7 +46,10 @@ setup). The script:
     `docker-compose.yml` uses), and runs `docker compose up -d`. Only
     those three images are ever pulled -- never `docker compose pull`,
     which would also refresh infrastructure images like the pinned
-    redis (see [Redis persistence](#redis-persistence) below).
+    redis (see [Redis persistence](#redis-persistence) below). The
+    `selection-tools` service runs the workers image too, so this also
+    stops a selection list run in progress; the next day's job carries
+    it on (see [docker/selection-tools](../../docker/selection-tools/README.md)).
   - Applies database migrations:
     `yoyo -c /usr/src/app/db/production/yoyo.ini apply --batch` in the
     workers container.

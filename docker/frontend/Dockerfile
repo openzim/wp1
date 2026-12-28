@@ -1,5 +1,5 @@
 # build stage
-FROM node:lts-alpine as build-stage
+FROM node:22-alpine as build-stage
 WORKDIR /app
 # corepack fetches the pnpm version pinned in package.json; the notice it
 # prints about that is noise in a build log.
