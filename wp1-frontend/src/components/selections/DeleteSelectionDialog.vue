@@ -16,7 +16,11 @@
       <div v-if="loading" class="px-[18px] py-6 text-[13px] text-ink-3">
         Checking what this affects…
       </div>
-      <div v-else-if="loadError" class="px-[18px] py-6 text-[13px] text-danger">
+      <div
+        v-else-if="loadError"
+        role="alert"
+        class="px-[18px] py-6 text-[13px] text-danger"
+      >
         {{ loadError }}
       </div>
       <div v-else class="flex flex-col gap-3.5 px-[18px] py-4">

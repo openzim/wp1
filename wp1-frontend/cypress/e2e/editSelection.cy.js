@@ -187,6 +187,15 @@ describe('the selection detail editor', () => {
       );
     });
 
+    it('announces a failed delete impact check to screen readers', () => {
+      cy.intercept('v1/builders/1/delete-impact', { statusCode: 404 });
+      cy.get('#delete-button').click();
+      cy.get('#delete-impact-dialog [role="alert"]').should(
+        'contain',
+        'Check that it still exists'
+      );
+    });
+
     describe('when combinators depend on this selection', () => {
       beforeEach(() => {
         cy.intercept('v1/builders/1/delete-impact', {
