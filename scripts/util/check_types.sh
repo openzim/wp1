@@ -15,10 +15,13 @@ cd "$(dirname "$0")/../.."
 
 TYPED_FILES=(
   wp1/models/wp10/builder.py
+  wp1/models/wp10/log.py
+  wp1/models/wp10/rating.py
   wp1/models/wp10/selection.py
   wp1/models/wp10/zim_file.py
   wp1/models/wp10/zim_schedule.py
   wp1/logic/builder.py
+  wp1/logic/rating.py
   wp1/logic/selection.py
   wp1/logic/zim_files.py
   wp1/logic/zim_schedules.py

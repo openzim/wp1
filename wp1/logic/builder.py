@@ -445,11 +445,11 @@ def _delete_builder_and_assets(
          WHERE s_builder_id = %s AND s_rq_job_id IS NOT NULL""",
             (builder_id,),
         )
-        row = cursor.fetchone()
-        job_id = row["s_rq_job_id"] if row else None
+        rows = cursor.fetchall()
 
-        # Cancel the scheduled rq job if it exists
-        if job_id:
+        # Cancel all scheduled RQ jobs for this builder if any exist
+        for row in rows:
+            job_id = row["s_rq_job_id"]
             try:
                 success = queues.cancel_scheduled_job(redis, job_id.decode("utf-8"))
                 if not success:

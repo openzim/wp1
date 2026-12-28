@@ -41,6 +41,11 @@ def get_redirect(title_with_ns):
     ):
         return None
 
+    if "tointerwiki" in res["query"]["redirects"][0]:
+        # A redirect to another wiki has no local target, and the response
+        # has no "pages" entry for it.
+        return None
+
     key = next(iter(res["query"]["pages"]))
     page = res["query"]["pages"][key]
     title = page["title"].replace(" ", "_")
