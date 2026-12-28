@@ -129,14 +129,43 @@ describe('<Autocomplete />', () => {
       cy.get('@selectProject').should('have.been.calledOnceWith', 'Calvinism');
     });
 
-    it('emits the typed text when the button matches several projects', () => {
+    it('keeps the list open when the button matches several projects', () => {
       mountAutocomplete();
 
       input().type('al');
       cy.contains('button', 'Select project').click();
 
-      input().should('have.value', 'al');
-      cy.get('@selectProject').should('have.been.calledOnceWith', 'al');
+      input().should('have.value', 'al').and('have.focus');
+      results().should('have.length', 3).and('be.visible');
+      cy.get('@selectProject').should('not.have.been.called');
+    });
+
+    it('emits an exact name that is also part of another name', () => {
+      cy.intercept('GET', '**/v1/projects/', {
+        body: [...PROJECTS, { name: 'Alien vs. Predator' }],
+      }).as('projects');
+      mountAutocomplete();
+
+      input().type('Alien');
+      results().should('have.length', 2);
+      cy.contains('button', 'Select project').click();
+
+      cy.get('@selectProject').should('have.been.calledOnceWith', 'Alien');
+    });
+
+    ['', '   ', 'Not a project'].forEach((text) => {
+      it(`does not emit when the button is clicked with "${text}"`, () => {
+        mountAutocomplete();
+
+        if (text) {
+          input().type(text);
+        }
+        cy.contains('button', 'Select project').click();
+
+        input().should('have.value', text).and('have.focus');
+        cy.get('ul.results').should('not.be.visible');
+        cy.get('@selectProject').should('not.have.been.called');
+      });
     });
   });
 
