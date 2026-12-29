@@ -212,6 +212,12 @@ def update_zimfarm_task(
     status: str,
     set_updated_now: bool = False,
 ) -> bool:
+    """Set the status of the ZIM task with the given Zimfarm task id.
+
+    Returns True only if a row's status actually changed. Returns False both
+    when no task matches and when the task already has the given status, so
+    callers can use it to run side effects once per status transition.
+    """
     with wp10db.cursor() as cursor:
         if set_updated_now:
             updated_at = utcnow().strftime(TS_FORMAT_WP10).encode("utf-8")
@@ -220,15 +226,15 @@ def update_zimfarm_task(
                WHERE z_task_id = %s AND NOT (z_status <=> %s)""",
                 (status, updated_at, task_id, status),
             )
-            found = bool(cursor.rowcount)
         else:
             cursor.execute(
-                "UPDATE zim_tasks SET z_status = %s WHERE z_task_id = %s AND NOT (z_status <=> %s)",
+                """UPDATE zim_tasks SET z_status = %s
+               WHERE z_task_id = %s AND NOT (z_status <=> %s)""",
                 (status, task_id, status),
             )
-            found = bool(cursor.rowcount)
+        changed = bool(cursor.rowcount)
     wp10db.commit()
-    return found
+    return changed
 
 
 def is_zim_file_deleted(update_at_timestamp: int | float) -> bool:
