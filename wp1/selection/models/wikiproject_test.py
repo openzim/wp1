@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from wp1.base_db_test import BaseWpOneDbTest, get_first_selection
 from wp1.exceptions import Wp1FatalSelectionError
@@ -58,6 +58,21 @@ class WikiProjectTest(BaseWpOneDbTest):
             ),
             actual,
         )
+
+    def test_validate_projects_in_one_query(self):
+        include = [" Water Elements ", "Fire", "Lava", "Water_Elements"]
+        exclude = ["Èarth", "Lava", " Fire "]
+        with patch.object(self.wp10db, "query", wraps=self.wp10db.query) as query:
+            valid, invalid, errors = self.builder.validate(
+                wp10db=self.wp10db, include=include, exclude=exclude
+            )
+
+        self.assertEqual(1, query.call_count)
+        self.assertEqual(
+            [" Water Elements ", "Fire", "Water_Elements", "Èarth", " Fire "], valid
+        )
+        self.assertEqual(["Lava", "Lava"], invalid)
+        self.assertEqual(["Not all given projects exist"], errors)
 
     def test_validate_all_valid(self):
         params = {"include": ["Water Elements", "Fire"], "exclude": ["Wind", "Èarth"]}
@@ -129,6 +144,25 @@ class WikiProjectTest(BaseWpOneDbTest):
         expected_set = set((b"Lake", "Ocëan".encode("utf-8")))
 
         self.assertEqual(expected_set, actual_set)
+
+    def test_build_overlapping_projects_in_one_query(self):
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO ratings (r_project, r_namespace, r_article) VALUES (%s, 14, %s)",
+                ("Fire", "Lake"),
+            )
+        with patch.object(self.wp10db, "query", wraps=self.wp10db.query) as query:
+            result = self.builder.build(
+                "text/tab-separated-values",
+                wp10db=self.wp10db,
+                include=["Water Elements", "Wind", "Èarth", "Wind"],
+                exclude=[" Fire ", "Èarth"],
+            )
+
+        self.assertEqual(1, query.call_count)
+        self.assertCountEqual(
+            result.decode("utf-8").splitlines(), ["Ocëan", "Lake", "Breeze"]
+        )
 
     def test_build_empty_set(self):
 
