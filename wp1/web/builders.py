@@ -443,8 +443,8 @@ def _is_valid_zimfarm_hook_token(expected_token, provided_token):
 
 def _handle_zimfarm_task_failure(wp10db, task_id, status):
     """Mark a ZIM task FAILED and notify the user if it was a failed scheduled run."""
-    logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
-    if status != "failed":
+    changed = logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
+    if not changed or status != "failed":
         return
 
     zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
@@ -462,7 +462,7 @@ def _handle_zimfarm_task_failure(wp10db, task_id, status):
 
 def _handle_zimfarm_uploaded_zim(wp10db, task_id):
     """Mark a ZIM task FILE_READY and trigger completion handling if scheduled."""
-    logic_selection.update_zimfarm_task(
+    changed = logic_selection.update_zimfarm_task(
         wp10db, task_id, "FILE_READY", set_updated_now=True
     )
 
@@ -477,7 +477,8 @@ def _handle_zimfarm_uploaded_zim(wp10db, task_id):
         return "Error: ZIM not found for task_id %s" % task_id, 500
 
     if (
-        zim_schedule.s_remaining_generations is not None
+        changed
+        and zim_schedule.s_remaining_generations is not None
         and zim_schedule.s_remaining_generations > 0
     ):
         emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)

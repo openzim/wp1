@@ -217,14 +217,14 @@ def update_zimfarm_task(
             updated_at = utcnow().strftime(TS_FORMAT_WP10).encode("utf-8")
             cursor.execute(
                 """UPDATE zim_tasks SET z_status = %s, z_updated_at = %s
-               WHERE z_task_id = %s""",
-                (status, updated_at, task_id),
+               WHERE z_task_id = %s AND NOT (z_status <=> %s)""",
+                (status, updated_at, task_id, status),
             )
             found = bool(cursor.rowcount)
         else:
             cursor.execute(
-                "UPDATE zim_tasks SET z_status = %s WHERE z_task_id = %s",
-                (status, task_id),
+                "UPDATE zim_tasks SET z_status = %s WHERE z_task_id = %s AND NOT (z_status <=> %s)",
+                (status, task_id, status),
             )
             found = bool(cursor.rowcount)
     wp10db.commit()
