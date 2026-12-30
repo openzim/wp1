@@ -25,6 +25,8 @@ services:
     restart: always
 
   minio:
+    # minio/minio can no longer be pulled from Docker Hub (see #1477).
+    # pgsty/silo is a community fork of MinIO, used as a drop-in replacement.
     image: pgsty/silo:RELEASE.2026-12-26T00-00-00Z
     container_name: wp1bot-minio-dev${WP1_SUFFIX:-}
     ports:
@@ -46,6 +48,8 @@ services:
       retries: 30
 
   createbuckets:
+    # minio/mc can no longer be pulled from Docker Hub (see #1477).
+    # pgsty/mc is the matching community fork of the MinIO client.
     image: pgsty/mc:RELEASE.2026-12-26T00-00-00Z
     container_name: wp1bot-minio-setup${WP1_SUFFIX:-}
     depends_on:
