@@ -141,9 +141,17 @@ export default {
       this.$emit('select-project', this.search);
     },
     onButtonClick: function () {
-      if (this.results.length == 1) {
-        this.search = this.results[0].name;
+      this.filterResults();
+      const match =
+        this.results.find((project) => project.name === this.search) ||
+        (this.results.length === 1 && this.results[0]);
+      if (!match) {
+        // Not a project name: leave any suggestions up for the user to pick.
+        this.isOpen = this.results.length > 0;
+        this.$refs.input.focus();
+        return;
       }
+      this.search = match.name;
       this.makeSelection();
     },
     selectResult: function (event) {

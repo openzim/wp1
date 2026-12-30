@@ -18,7 +18,10 @@ has more all-time edits than any other account on English Wikipedia. It:
   browsable quality × importance tables, with nightly updates posted back
   on-wiki as [project tables](https://en.wikipedia.org/wiki/User:WP_1.0_bot/Tables/Project/Catholicism)
   and change logs. Log headings appear only on the log page itself, not in
-  the table of contents of pages that transclude it.
+  the table of contents of pages that transclude it. Each project also gets a
+  list of its articles waiting for
+  [New Pages Patrol](https://en.wikipedia.org/wiki/Wikipedia:New_pages_patrol)
+  review, at `User:WP 1.0 bot/Tables/Project/<Project>/NPP`.
 - Lets users build **selections** — custom article lists defined by
   WikiProject, [Petscan](https://petscan.wmcloud.org/),
   [SPARQL](https://query.wikidata.org/), combinations thereof, or plain lists

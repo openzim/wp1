@@ -148,7 +148,7 @@ export default {
     currentProject: async function (val) {
       this.stopProgressPolling();
       if (val !== this.$route.params.projectName) {
-        this.$router.push({ path: `/update/${val}` });
+        this.$router.push({ path: `/update/${encodeURIComponent(val)}` });
       }
       const response = await fetch(
         `${import.meta.env.VITE_API_URL}/projects/${

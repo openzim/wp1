@@ -1,4 +1,4 @@
-{% from 'log_helpers.jinja2' import revs, quality, importance, quality_and_importance with context -%}
+{% from 'log_helpers.jinja2' import revs, quality, importance, quality_and_importance, quality_and_importance_removed with context -%}
 <noinclude>
 === {{log_date}} ===
 </noinclude>
@@ -31,6 +31,6 @@
 ==== Removed ====
 </noinclude>
 {% for art in removed -%}
-* '''[[{{name[art]}}]]''' ([[{{talk[art]}}|talk]]) removed. {{quality_and_importance_removed}}
+* '''[[{{name[art]}}]]''' ([[{{talk[art]}}|talk]]) removed. {{quality_and_importance_removed(art)}}
 {% endfor -%}
 {% endif -%}

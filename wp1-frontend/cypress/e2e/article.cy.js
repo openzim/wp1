@@ -129,6 +129,74 @@ describe('the article page', () => {
 
       cy.url().should('not.include', 'numRows=9999');
     });
+
+    it('resets to page 1 when changing filters on page 2+', () => {
+      cy.intercept('v1/projects/Alien/articles?page=2', {
+        fixture: 'articles_alien.json',
+      }).as('page2');
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class', {
+        fixture: 'articles_alien_top_b.json',
+      }).as('bArticles');
+
+      cy.visit('/#/project/Alien/articles?page=2');
+      cy.wait('@page2');
+
+      cy.get('#qualitySelect').select('B');
+      cy.get('#updateRating').click();
+
+      cy.wait('@bArticles');
+      cy.url().should('include', 'quality=B-Class');
+      cy.url().should('not.include', 'page=2');
+      cy.get('#page-input').should('have.value', '1');
+    });
+
+    it('keeps an explicit page change when updating filters together with page', () => {
+      cy.intercept('v1/projects/Alien/articles?page=2', {
+        fixture: 'articles_alien.json',
+      }).as('page2');
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class&page=3', {
+        fixture: 'articles_alien_top_b.json',
+      }).as('bArticlesPage3');
+
+      cy.visit('/#/project/Alien/articles?page=2');
+      cy.wait('@page2');
+
+      cy.get('#qualitySelect').select('B');
+      cy.get('#page-input').clear().type('3');
+      cy.get('#updateRating').click();
+
+      cy.wait('@bArticlesPage3');
+      cy.url().should('include', 'quality=B-Class');
+      cy.url().should('include', 'page=3');
+    });
+
+    it('shows a Go to page 1 button when an out-of-range page has no rows', () => {
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class&page=99', {
+        body: {
+          articles: [],
+          pagination: {
+            display: { start: 1, end: 0, num_rows: 100 },
+            page: '99',
+            total: 2,
+            total_pages: 1,
+          },
+        },
+      }).as('outOfRange');
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class', {
+        fixture: 'articles_alien_top_b.json',
+      }).as('page1');
+
+      cy.visit('/#/project/Alien/articles?quality=B-Class&page=99');
+      cy.wait('@outOfRange');
+
+      cy.contains('No results on page 99 (2 total across 1 page).');
+      cy.get('#goToFirstPage').click();
+
+      cy.wait('@page1');
+      cy.url().should('include', 'quality=B-Class');
+      cy.url().should('not.include', 'page=99');
+      cy.get('tbody tr').should('have.length.gt', 0);
+    });
   });
 
   describe('Select Quality/Importance', () => {
@@ -187,5 +255,72 @@ describe('the article page', () => {
         cy.get('@windowOpen').should('be.calledWith', randomArticleLink);
       });
     });
+  });
+
+  it('renders rows safely when rating timestamps are null', () => {
+    cy.fixture('articles_alien_top_fa.json').then((data) => {
+      cy.intercept('v1/projects/Alien/articles', {
+        ...data,
+        articles: [
+          {
+            ...data.articles[0],
+            importance_updated: null,
+            quality_updated: null,
+          },
+          data.articles[1],
+        ],
+      }).as('nullTsArticles');
+    });
+
+    cy.visit('/#/project/Alien/articles');
+    cy.wait('@nullTsArticles');
+
+    cy.get('tbody tr').should('have.length', 2);
+    cy.get('tbody tr')
+      .eq(0)
+      .within(() => {
+        cy.contains('Alien vs. Predator (film)').should('be.visible');
+        cy.get('td').eq(4).should('have.text', '—');
+        cy.get('td').eq(6).should('have.text', '—');
+        cy.get('a[href*="timestamp=null"]').should('not.exist');
+      });
+    cy.get('tbody tr')
+      .eq(1)
+      .within(() => {
+        cy.get('td').eq(4).should('contain.text', '2015-11-27');
+        cy.get('td').eq(6).should('contain.text', '2013-06-12');
+      });
+  });
+
+  it('keeps the newest filter results when an earlier request resolves later', () => {
+    cy.fixture('articles_alien_top_fa.json').then((faData) => {
+      cy.intercept('v1/projects/Alien/articles?quality=FA-Class', {
+        delay: 1000,
+        body: faData,
+      }).as('staleFA');
+    });
+    cy.fixture('articles_alien_top_b.json').then((bData) => {
+      cy.intercept('v1/projects/Alien/articles?quality=B-Class', {
+        body: bData,
+      }).as('fastB');
+    });
+
+    cy.visit('/#/project/Alien/articles');
+
+    // Fire a slow FA-Class request, then immediately switch to a fast B-Class request.
+    cy.get('#qualitySelect').select('FA');
+    cy.get('#updateRating').click();
+
+    cy.window().then((win) => {
+      win.location.hash = '#/project/Alien/articles?quality=B-Class';
+    });
+
+    cy.wait('@fastB');
+    cy.contains('Alien: Covenant').should('be.visible');
+
+    // Wait past the stale FA-Class response delay and verify B-Class rows stay shown.
+    cy.wait(1200);
+    cy.contains('Alien: Covenant').should('be.visible');
+    cy.contains('Prometheus (2012 film)').should('not.exist');
   });
 });

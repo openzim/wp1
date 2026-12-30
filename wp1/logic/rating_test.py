@@ -1,3 +1,6 @@
+from datetime import datetime
+from unittest.mock import patch
+
 from wp1.base_db_test import BaseWpOneDbTest
 from wp1.config import override_settings
 from wp1.constants import AssessmentKind
@@ -357,6 +360,36 @@ class GetProjectRatingByTypeTest(BaseWpOneDbTest):
             self.assertEqual(b"A-Class", r[1].r_quality)
             self.assertEqual(b"Project 0", r[0].r_project)
             self.assertEqual(b"Project 1", r[1].r_project)
+
+    def test_with_project_b_right_quality_assessed_class(self):
+        self._add_ratings()
+        with self.wp10db.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO ratings "
+                "(r_project, r_namespace, r_article, r_score, r_quality, "
+                " r_quality_timestamp, r_importance, r_importance_timestamp) "
+                "VALUES (%s, 0, 'Only_B_Unassessed', 0, %s, "
+                " '20191225T00:00:00', 'Low-Class', '20191226T00:00:00')",
+                [
+                    ("Project 0", "FA-Class"),
+                    ("Project 1", "Unassessed-Class"),
+                ],
+            )
+        self.wp10db.commit()
+
+        for quality_b in (b"Assessed-Class", "Assessed-Class"):
+            with self.subTest(quality_b=quality_b):
+                ratings = logic_rating.get_project_rating_by_type(
+                    self.wp10db,
+                    b"Project 0",
+                    project_b_name=b"Project 1",
+                    quality_b=quality_b,
+                    limit=500,
+                )
+                self.assertEqual(150, len(ratings))
+                for r in ratings:
+                    self.assertNotEqual(b"Only_B_Unassessed", r[0].r_article)
+                    self.assertNotEqual(b"Unassessed-Class", r[1].r_quality)
 
     def test_with_project_b_quality(self):
         self._add_ratings()
@@ -865,3 +898,67 @@ class GetAllAssessmentNumbersTest(BaseWpOneDbTest):
             [("Alpha", 0, 1)],
             logic_rating.get_cached_assessment_numbers(self.redis),
         )
+
+
+class GetProjectArticlesTest(BaseWpOneDbTest):
+    project = b"Catholicism"
+
+    backlog = {
+        b"Saint_Foo": b"20261001120000",
+        b"Saint_Bar": b"20260915080000",
+        b"Other_Project_Article": b"20261005000000",
+    }
+
+    ratings = [
+        (b"Catholicism", b"Saint_Foo", b"Stub-Class", b"Low-Class"),
+        (b"Catholicism", b"Saint_Bar", b"Start-Class", None),
+        (b"Catholicism", b"Reviewed_Church", b"C-Class", b"Mid-Class"),
+        (b"Water", b"Other_Project_Article", b"Stub-Class", b"Low-Class"),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        with self.wp10db.cursor() as cursor:
+            for project, article, quality, importance in self.ratings:
+                cursor.execute(
+                    """
+                  INSERT INTO ratings
+                    (r_project, r_namespace, r_article, r_quality, r_importance)
+                  VALUES (%s, 0, %s, %s, %s)
+                """,
+                    (project, article, quality, importance),
+                )
+        self.wp10db.commit()
+
+    def test_get_project_articles(self):
+        actual = logic_rating.get_project_articles(
+            self.wp10db, self.project, self.backlog
+        )
+        self.assertEqual(
+            [
+                {
+                    "title": "Saint Bar",
+                    "created": datetime(2026, 9, 15, 8),
+                    "quality": b"Start-Class",
+                    "importance": None,
+                },
+                {
+                    "title": "Saint Foo",
+                    "created": datetime(2026, 10, 1, 12),
+                    "quality": b"Stub-Class",
+                    "importance": b"Low-Class",
+                },
+            ],
+            actual,
+        )
+
+    @patch("wp1.logic.rating.BATCH_SIZE", 1)
+    def test_get_project_articles_batches(self):
+        actual = logic_rating.get_project_articles(
+            self.wp10db, self.project, self.backlog
+        )
+        self.assertEqual(["Saint Bar", "Saint Foo"], [a["title"] for a in actual])
+
+    def test_get_project_articles_empty_backlog(self):
+        actual = logic_rating.get_project_articles(self.wp10db, self.project, {})
+        self.assertEqual([], actual)

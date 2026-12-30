@@ -445,11 +445,11 @@ def _delete_builder_and_assets(
          WHERE s_builder_id = %s AND s_rq_job_id IS NOT NULL""",
             (builder_id,),
         )
-        row = cursor.fetchone()
-        job_id = row["s_rq_job_id"] if row else None
+        rows = cursor.fetchall()
 
-        # Cancel the scheduled rq job if it exists
-        if job_id:
+        # Cancel all scheduled RQ jobs for this builder if any exist
+        for row in rows:
+            job_id = row["s_rq_job_id"]
             try:
                 success = queues.cancel_scheduled_job(redis, job_id.decode("utf-8"))
                 if not success:
@@ -1165,58 +1165,66 @@ def request_scheduled_zim_file_for_builder(
 
     # Reconnect to the databases and storage (this is needed for scheduled tasks)
     wp10db = wp10_connect()
-    redis = redis_connect()
-    s3 = connect_storage()
-
-    if builder.b_id is None:
-        raise ValueError("Cannot request scheduled ZIM for builder without b_id")
-
-    # Rebuild the selection for the builder
-    builder = get_builder(wp10db, builder.b_id)
     try:
-        builder_cls = get_builder_module_class(builder.b_model.decode("utf-8"))
-    except ImportError as e:
-        logger.error(f"Failed to load builder module class: {e}")
-        raise
-    materialize_builder(
-        builder_cls, builder, "text/tab-separated-values", s3, redis, wp10db
-    )
+        redis = redis_connect()
+        s3 = connect_storage()
 
-    job = get_current_job()
-    selection = latest_selection_for(wp10db, builder.id, "text/tab-separated-values")
-    if selection is not None and logic_util.as_text(selection.s_status) == "CAN_RETRY":
-        if job is not None and (
-            job.number_of_retries is None
-            or job.number_of_retries < SCHEDULED_SELECTION_MAX_RETRIES
-        ):
-            logger.warning(
-                "Selection for builder id=%s can be retried, retrying scheduled job",
-                builder.id,
-            )
-            return Retry(
-                max=SCHEDULED_SELECTION_MAX_RETRIES,
-                interval=SCHEDULED_SELECTION_RETRY_INTERVAL,
-            )
-        raise Wp1SelectionError(
-            "Selection for builder id=%s still failed after %s retries"
-            % (builder.id, SCHEDULED_SELECTION_MAX_RETRIES)
+        if builder.b_id is None:
+            raise ValueError("Cannot request scheduled ZIM for builder without b_id")
+
+        # Rebuild the selection for the builder
+        builder = get_builder(wp10db, builder.b_id)
+        try:
+            builder_cls = get_builder_module_class(builder.b_model.decode("utf-8"))
+        except ImportError as e:
+            logger.error(f"Failed to load builder module class: {e}")
+            raise
+        materialize_builder(
+            builder_cls, builder, "text/tab-separated-values", s3, redis, wp10db
         )
-    if job is not None:
-        # RQ keeps counting retries across repeats, so each scheduled run starts fresh.
-        job.number_of_retries = 0
 
-    if zim_schedule_id is None:
-        return None
+        job = get_current_job()
+        selection = latest_selection_for(
+            wp10db, builder.id, "text/tab-separated-values"
+        )
+        if (
+            selection is not None
+            and logic_util.as_text(selection.s_status) == "CAN_RETRY"
+        ):
+            if job is not None and (
+                job.number_of_retries is None
+                or job.number_of_retries < SCHEDULED_SELECTION_MAX_RETRIES
+            ):
+                logger.warning(
+                    "Selection for builder id=%s can be retried, retrying scheduled job",
+                    builder.id,
+                )
+                return Retry(
+                    max=SCHEDULED_SELECTION_MAX_RETRIES,
+                    interval=SCHEDULED_SELECTION_RETRY_INTERVAL,
+                )
+            raise Wp1SelectionError(
+                "Selection for builder id=%s still failed after %s retries"
+                % (builder.id, SCHEDULED_SELECTION_MAX_RETRIES)
+            )
+        if job is not None:
+            # RQ keeps counting retries across repeats, so each scheduled run starts fresh.
+            job.number_of_retries = 0
 
-    task_id = request_zim_file_task_for_builder(
-        redis,
-        wp10db,
-        builder,
-        zim_schedule_id=zim_schedule_id,
-        is_scheduled=True,
-    )
+        if zim_schedule_id is None:
+            return None
 
-    return task_id
+        task_id = request_zim_file_task_for_builder(
+            redis,
+            wp10db,
+            builder,
+            zim_schedule_id=zim_schedule_id,
+            is_scheduled=True,
+        )
+
+        return task_id
+    finally:
+        wp10db.close()
 
 
 def handle_zim_generation(

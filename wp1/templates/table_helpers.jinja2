@@ -3,7 +3,7 @@
     {%- if link_to_v2 -%}
       {%- call bold(quality, importance) -%}
         {%- if project -%}
-          [{{LIST_V2_URL}}/{{project.decode('utf-8')|urlencode}}/articles
+          [{{LIST_V2_URL}}/{{project.decode('utf-8')|urlencode|replace('/', '%2F')}}/articles
           {%- if quality %}?quality={{quality.decode('utf-8')|urlencode}}
             {%- if importance %}&{% endif -%}
           {%- elif importance -%}

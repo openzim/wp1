@@ -1,7 +1,10 @@
+import json
 import unittest
+from unittest.mock import MagicMock
 
-from wp1.base_db_test import BaseWpOneDbTest
+from wp1.base_db_test import BaseWpOneDbTest, get_first_selection
 from wp1.exceptions import Wp1FatalSelectionError
+from wp1.models.wp10.builder import Builder
 from wp1.selection.models.wikiproject import Builder as WikiProjectBuilder
 
 
@@ -83,6 +86,21 @@ class WikiProjectTest(BaseWpOneDbTest):
         actual = self.builder.validate(wp10db=self.wp10db, **params)
         self.assertEqual((["Water Elements", "Fire"], [], []), actual)
 
+    def test_validate_include_or_exclude_not_list_of_strings(self):
+        cases = (
+            ({"include": "Lava"}, "include"),
+            ({"include": ["Lava", 5]}, "include"),
+            ({"include": ["Lava"], "exclude": "Stone"}, "exclude"),
+            ({"include": ["Lava"], "exclude": [None]}, "exclude"),
+        )
+        for params, kind in cases:
+            with self.subTest(params=params):
+                actual = self.builder.validate(wp10db=self.wp10db, **params)
+                self.assertEqual(
+                    ([], [], ["The %s parameter must be a list of strings" % kind]),
+                    actual,
+                )
+
     def test_validate_missing_wp10db(self):
         params = {"include": ["Lava"], "exclude": ["Stone"]}
         with self.assertRaises(Wp1FatalSelectionError):
@@ -123,6 +141,32 @@ class WikiProjectTest(BaseWpOneDbTest):
         )
 
         self.assertEqual(b"", actual)
+
+    def test_materialize_empty_set(self):
+        builder = Builder(
+            b_id=b"empty-wikiproject",
+            b_name=b"Empty WikiProject",
+            b_user_id=b"1234",
+            b_project=b"en.wikipedia.fake",
+            b_model=b"wp1.selection.models.wikiproject",
+            b_params=json.dumps(
+                {"include": ["Water Elements"], "exclude": ["Water Elements"]}
+            ).encode("utf-8"),
+        )
+        storage = MagicMock()
+        self.builder.materialize(
+            storage, self.wp10db, builder, "text/tab-separated-values", 1
+        )
+
+        selection = get_first_selection(self.wp10db)
+        self.assertEqual(b"FAILED", selection.s_status)
+        self.assertIsNone(selection.s_object_key)
+        self.assertIsNone(selection.s_article_count)
+        self.assertEqual(
+            {"error_messages": ["Selection produced no articles"]},
+            json.loads(selection.s_error_messages),
+        )
+        storage.upload_fileobj.assert_not_called()
 
     def test_build_multiples(self):
         params = {

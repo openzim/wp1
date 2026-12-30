@@ -58,7 +58,7 @@
                   >
                     <button
                       type="button"
-                      class="group w-full cursor-pointer border-0 bg-transparent px-3 py-[8px] text-left hover:bg-border-row"
+                      class="group w-full cursor-pointer border-0 bg-transparent px-3 py-[8px] text-left hover:bg-border-row focus-visible:-outline-offset-2"
                       :class="{ 'text-right': index > 0 }"
                       v-on:click="sortBy(index)"
                     >
@@ -90,9 +90,12 @@
                   class="border-b border-border-row last:border-b-0 hover:bg-surface-muted"
                 >
                   <td class="px-3 py-[7px]">
-                    <router-link :to="`/project/${displayName(row[0])}`">{{
-                      displayName(row[0])
-                    }}</router-link>
+                    <router-link
+                      :to="`/project/${encodeURIComponent(
+                        displayName(row[0])
+                      )}`"
+                      >{{ displayName(row[0]) }}</router-link
+                    >
                   </td>
                   <td class="px-3 py-[7px] text-right font-mono text-[12.5px]">
                     {{ row[1].toLocaleString() }}

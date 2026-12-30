@@ -35,7 +35,17 @@ class Builder(AbstractBuilder):
     """
 
     def _article_id_from_url(self, url: str) -> str:
-        return urllib.parse.unquote(url.split("/")[-1])
+        # The title is the whole path after /wiki/: article URLs keep the
+        # slashes of a title as they are (https://en.wikipedia.org/wiki/AC/DC).
+        path = urllib.parse.urlsplit(url).path
+        return urllib.parse.unquote(path.removeprefix("/wiki/"))
+
+    def _is_article_url(self, project: str, value: str) -> bool:
+        # Compare the host exactly: a substring test would also accept other
+        # wikis (ar.wikipedia.org is part of bar.wikipedia.org) and literals
+        # that merely mention the project.
+        parts = urllib.parse.urlsplit(value)
+        return parts.netloc == project and parts.path.startswith("/wiki/")
 
     def _extract_articles(
         self, project: str, query: str, data: dict[str, Any]
@@ -50,30 +60,20 @@ class Builder(AbstractBuilder):
         parse_results = parser.parseQuery(query)
         q = algebra.translateQuery(parse_results, initNs=WIKIDATA_PREFIXES)
 
-        urls: list[str] = []
-        # Check every variable that appears in the query graph.
+        bindings = data.get("results", {}).get("bindings", [])
         for variable in [str(v) for v in q.algebra._vars]:
-            has_struct = len(data.get("results", {}).get("bindings", [])) > 0
-            if not has_struct:
-                continue
-            if not data["results"]["bindings"][0].get(variable):
-                # There is no binding for this variable. Maybe it's some kind of
-                # special variable. Just skip it.
-                continue
-            test_url = data["results"]["bindings"][0][variable]["value"]
-            if project in test_url:
-                # If the project, which is a URL, appears in the binding, it's probably
-                # an article URL on that project's site. Collect all the urls and break
-                # because we've got the list.
-                urls = [
-                    d[variable]["value"]
-                    for d in data["results"]["bindings"]
-                    if variable in d
-                ]
-                break
-
-        # The final return value is the article ID for each url.
-        return [self._article_id_from_url(url) for url in urls]
+            titles = [
+                self._article_id_from_url(row[variable]["value"])
+                for row in bindings
+                if variable in row
+                and self._is_article_url(project, row[variable]["value"])
+            ]
+            # MediaWiki reads underscores in a title as spaces, so a title made
+            # only of underscores and whitespace is blank too.
+            articles = [title for title in titles if title.replace("_", " ").strip()]
+            if articles:
+                return articles
+        return []
 
     def build(self, content_type: str, **params: Any) -> bytes:
         if content_type != "text/tab-separated-values":
@@ -137,14 +137,21 @@ class Builder(AbstractBuilder):
     def validate(
         self, **params: Any
     ) -> tuple[list[str] | str, list[str] | str, list[str]]:
+        if "query" not in params:
+            return ("", "", ["Missing query parameter"])
+        query = params["query"]
+        if not isinstance(query, str):
+            return ("", "", ["Query parameter must be a string"])
+        if not query.strip():
+            return ("", query, ["Empty query"])
 
         try:
-            parse_results = parser.parseQuery(params["query"])
+            parse_results = parser.parseQuery(query)
         except ParseException:
             # The query cannot be parsed as SPARQL, invalid syntax.
             return (
                 "",
-                params["query"],
+                query,
                 ["Could not parse query, are you sure it's valid SPARQL?"],
             )
         try:
@@ -152,6 +159,6 @@ class Builder(AbstractBuilder):
         except Exception as e:
             # In testing, this was most common when the query contained
             # an undefined prefix.
-            return ("", params["query"], [str(e)])
+            return ("", query, [str(e)])
 
         return ("", "", [])

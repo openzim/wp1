@@ -1,3 +1,4 @@
+import hmac
 import logging
 import requests
 
@@ -19,6 +20,7 @@ from wp1.exceptions import (
     ObjectNotFoundError,
     UserNotAuthorizedError,
     ZimFarmError,
+    ZimFarmSelectionNotReadyError,
     ZimFarmTooManyArticlesError,
 )
 from wp1.web import authenticate, emails
@@ -31,15 +33,35 @@ builders = flask.Blueprint("builders", __name__)
 
 logger = logging.getLogger(__name__)
 
+# Keyword arguments passed explicitly to Builder.validate(). They must not also
+# appear in the user-supplied params, which are splatted into the same call.
+_RESERVED_VALIDATE_PARAMS = frozenset(("project", "wp10db", "user_id", "builder_id"))
+
 
 def _create_or_update_builder(wp10db, data, builder_id=None):
-    list_name = data["name"]
-    project = data["project"]
-    model = data["model"]
-    params = data["params"]
-
-    if not list_name or not project or not model or not params:
+    if not isinstance(data, dict):
         return "Missing list_name or project or model or params", 400
+
+    list_name = data.get("name")
+    project = data.get("project")
+    model = data.get("model")
+    params = data.get("params")
+
+    if (
+        not list_name
+        or not isinstance(list_name, str)
+        or not project
+        or not isinstance(project, str)
+        or not model
+        or not isinstance(model, str)
+        or not isinstance(params, dict)
+        or not params
+    ):
+        return "Missing list_name or project or model or params", 400
+
+    reserved = sorted(_RESERVED_VALIDATE_PARAMS.intersection(params))
+    if reserved:
+        return "Reserved keys not allowed in params: %s" % ", ".join(reserved), 400
 
     try:
         builder_cls = logic_builder.get_builder_module_class(model)
@@ -99,7 +121,7 @@ def _create_or_update_builder(wp10db, data, builder_id=None):
 @authenticate
 def create_builder():
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data)
 
 
@@ -107,7 +129,7 @@ def create_builder():
 @authenticate
 def update_builder(builder_id):
     wp10db = get_db("wp10db")
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
     return _create_or_update_builder(wp10db, data, builder_id)
 
 
@@ -268,6 +290,61 @@ def latest_selection_article_count_for_builder(builder_id):
     )
 
 
+MAX_REPETITION_PERIOD_MONTHS = 12
+MAX_NUMBER_OF_REPETITIONS = 52
+
+
+def _is_int_in_range(value, min_value, max_value):
+    # bool is a subclass of int, but True/False are not valid counts.
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and min_value <= value <= max_value
+    )
+
+
+def _is_valid_scheduled_repetitions(scheduled_repetitions):
+    """Checks scheduled_repetitions before any Zimfarm work is started."""
+    if not isinstance(scheduled_repetitions, dict):
+        return False
+    email = scheduled_repetitions.get("email")
+    return (
+        _is_int_in_range(
+            scheduled_repetitions.get("repetition_period_in_months"),
+            1,
+            MAX_REPETITION_PERIOD_MONTHS,
+        )
+        and _is_int_in_range(
+            scheduled_repetitions.get("number_of_repetitions"),
+            1,
+            MAX_NUMBER_OF_REPETITIONS,
+        )
+        and (email is None or isinstance(email, str))
+    )
+
+
+def _validate_zim_request_data(data):
+    if not isinstance(data, dict):
+        return ["Request body must be a JSON object"]
+
+    error_messages = []
+    title = data.get("title")
+    desc = data.get("description")
+    long_desc = data.get("long_description")
+    flavour = data.get("flavour")
+
+    if not isinstance(title, str) or not title:
+        error_messages.append("Title is required for ZIM file")
+    if not isinstance(desc, str) or not desc:
+        error_messages.append("Description is required for ZIM file")
+    if long_desc is not None and not isinstance(long_desc, str):
+        error_messages.append("Long description must be a string")
+    if flavour is not None and not isinstance(flavour, str):
+        error_messages.append("Flavour must be a string")
+
+    return error_messages
+
+
 @builders.route("/<builder_id>/zim", methods=["POST"])
 @authenticate
 def create_zim_file_for_builder(builder_id):
@@ -275,35 +352,21 @@ def create_zim_file_for_builder(builder_id):
     wp10db = get_db("wp10db")
 
     user_id = flask.session["user"]["identity"]["sub"]
-    data = flask.request.get_json()
-    title = data.get("title")
-    desc = data.get("description")
+    data = flask.request.get_json(silent=True)
+    error_messages = _validate_zim_request_data(data)
+    if error_messages:
+        return flask.jsonify({"error_messages": error_messages}), 400
+
+    title = data["title"]
+    desc = data["description"]
     long_desc = data.get("long_description")
     flavour = data.get("flavour")
     scheduled_repetitions = data.get("scheduled_repetitions")
 
-    error_messages = []
-    if not title:
-        error_messages.append("Title is required for ZIM file")
-
-    if not desc:
-        error_messages.append("Description is required for ZIM file")
-
-    if error_messages:
-        return flask.jsonify({"error_messages": error_messages}), 400
-
-    if scheduled_repetitions not in (None, {}):
-        if not (
-            isinstance(scheduled_repetitions, dict)
-            and all(
-                k in scheduled_repetitions
-                for k in (
-                    "repetition_period_in_months",
-                    "number_of_repetitions",
-                )
-            )
-        ):
-            return "Invalid or missing fields in scheduled_repetitions", 400
+    if scheduled_repetitions not in (None, {}) and not _is_valid_scheduled_repetitions(
+        scheduled_repetitions
+    ):
+        return "Invalid or missing fields in scheduled_repetitions", 400
 
     # Set scheduled_repetitions to None if it's an empty dict
     if scheduled_repetitions == {}:
@@ -342,6 +405,7 @@ def create_zim_file_for_builder(builder_id):
     except ZimFarmTooManyArticlesError as e:
         return flask.jsonify({"error_messages": [e.user_message()]}), 400
     except (
+        ZimFarmSelectionNotReadyError,
         InvalidZimTitleError,
         InvalidZimDescriptionError,
         InvalidZimLongDescriptionError,
@@ -368,14 +432,69 @@ def zimfarm_status(builder_id):
     return response
 
 
+def _is_valid_zimfarm_hook_token(expected_token, provided_token):
+    """Return True only when both tokens are non-empty strings that match."""
+    if not expected_token or not provided_token:
+        return False
+    return hmac.compare_digest(
+        provided_token.encode("utf-8"), expected_token.encode("utf-8")
+    )
+
+
+def _handle_zimfarm_task_failure(wp10db, task_id, status):
+    """Mark a ZIM task FAILED and notify the user if it was a failed scheduled run."""
+    changed = logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
+    if not changed or status != "failed":
+        return
+
+    zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
+    if zim_task is None or zim_task.z_zim_schedule_id is None:
+        return
+
+    zim_schedule = logic_zim_schedules.get_zim_schedule(
+        wp10db, zim_task.z_zim_schedule_id
+    )
+    if zim_schedule is not None:
+        emails.notify_user_for_failed_scheduled_zim(
+            wp10db, zim_schedule, schedule_ended=False
+        )
+
+
+def _handle_zimfarm_uploaded_zim(wp10db, task_id):
+    """Mark a ZIM task FILE_READY and trigger completion handling if scheduled."""
+    changed = logic_selection.update_zimfarm_task(
+        wp10db, task_id, "FILE_READY", set_updated_now=True
+    )
+
+    zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
+    if zim_task is None or zim_task.z_zim_schedule_id is None:
+        return "Error: ZIM not found for task_id %s" % task_id, 500
+
+    zim_schedule = logic_zim_schedules.get_zim_schedule(
+        wp10db, zim_task.z_zim_schedule_id
+    )
+    if zim_schedule is None:
+        return "Error: ZIM not found for task_id %s" % task_id, 500
+
+    # A one-off ZIM has s_remaining_generations=None. A recurring schedule has
+    # a non-None count (number of scheduled runs still to come), so all
+    # completions, including the final scheduled run when the count reaches 0,
+    # still send a ready email. Repeated callbacks for the same task don't.
+    if changed and zim_schedule.s_remaining_generations is not None:
+        emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)
+    return "", 204
+
+
 @builders.route("/zim/status", methods=["POST"])
 def update_zimfarm_status():
     token = get_settings().ZIMFARM_HOOK_TOKEN
     provided_token = flask.request.args.get("token")
-    if token and provided_token != token:
+    if not _is_valid_zimfarm_hook_token(token, provided_token):
         flask.abort(403, "Missing or invalid token")
 
-    data = flask.request.get_json()
+    data = flask.request.get_json(silent=True)
+    if not isinstance(data, dict):
+        flask.abort(400, "Missing task id ('id') in request data")
     task_id = data.get("id")
     if task_id is None:
         flask.abort(400, "Missing task id ('id') in request data")
@@ -383,46 +502,16 @@ def update_zimfarm_status():
     wp10db = get_db("wp10db")
 
     if data.get("status") in ("failed", "cancelled", None):
-        # Update the status as FAILED and return.
-        logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
-
         # Cancelled tasks are skipped: WP1 cancels its own pending tasks when
         # a selection is rebuilt.
-        if data.get("status") == "failed":
-            zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
-            if zim_task is not None and zim_task.z_zim_schedule_id is not None:
-                zim_schedule = logic_zim_schedules.get_zim_schedule(
-                    wp10db, zim_task.z_zim_schedule_id
-                )
-                if zim_schedule is not None:
-                    emails.notify_user_for_failed_scheduled_zim(
-                        wp10db, zim_schedule, schedule_ended=False
-                    )
+        _handle_zimfarm_task_failure(wp10db, task_id, data.get("status"))
         return "", 204
 
     files = data.get("files", {})
     for key, value in files.items():
         file_status = value.get("status")
         if file_status == "uploaded" and key.endswith(".zim"):
-            # Update the status as FILE_READY and return.
-            logic_selection.update_zimfarm_task(
-                wp10db, task_id, "FILE_READY", set_updated_now=True
-            )
-
-            zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
-            zim_schedule = logic_zim_schedules.get_zim_schedule(
-                wp10db, zim_task.z_zim_schedule_id
-            )
-            if zim_schedule is None:
-                return "Error: ZIM not found for task_id %s" % task_id, 500
-
-            # A one-off ZIM has s_remaining_generations=None. A recurring
-            # schedule has a non-None count (number of scheduled runs still to
-            # come), so all completions—including the final scheduled run when
-            # the count reaches 0—still send a ready email.
-            if zim_schedule.s_remaining_generations is not None:
-                emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)
-            return "", 204
+            return _handle_zimfarm_uploaded_zim(wp10db, task_id)
 
     return "", 204
 

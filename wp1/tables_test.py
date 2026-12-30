@@ -1265,3 +1265,20 @@ class TestTableOutput(unittest.TestCase):
             "{{User:WP 1.0 bot/WikiWork|project=Modern philosophy|export=table}}",
             actual,
         )
+
+    def test_create_wikicode_links_project_with_slash(self):
+        data = {
+            **self.data,
+            "project": b"AC/DC",
+            "project_display": "AC/DC",
+            "link_to_v2": True,
+        }
+
+        actual = tables.create_wikicode(data)
+
+        self.assertIn(
+            "[https://wp1.openzim.org/#/project/AC%2FDC/articles"
+            "?quality=B-Class&importance=Top-Class 7]",
+            actual,
+        )
+        self.assertNotIn("#/project/AC/DC/", actual)

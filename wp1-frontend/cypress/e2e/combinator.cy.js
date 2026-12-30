@@ -176,6 +176,10 @@ describe('the combinator builder page', () => {
           .within(() => cy.contains('button', 'include').click());
         cy.get('#saveListButton').click();
         cy.wait('@save');
+        cy.get('[role="alert"]').should(
+          'contain',
+          "Builder 'missing-builder' no longer exists."
+        );
         cy.get('#saveListButton').should('not.have.attr', 'disabled');
       });
     });

@@ -55,8 +55,8 @@ class MetaBuilder(AbstractBuilder):
                 **failure_info,
             )
 
-        # OK selections can have no stored data when materialization produced empty
-        # data, since AbstractBuilder only uploads filled selection.data.
+        # AbstractBuilder marks empty materializations as FAILED, but OK
+        # selections stored before it did so can still have no data.
         if selection.s_object_key is None:
             raise Wp1RetryableMetaSelectionError(
                 f"Referenced builder {label} latest selection has no stored data",
