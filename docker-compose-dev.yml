@@ -67,6 +67,8 @@ services:
     # (__pycache__, log/) aren't root-owned. Defaults to root; set in .env
     # (create_worktree.sh does) as WP1_UID=$(id -u), WP1_GID=$(id -g).
     user: '${WP1_UID:-0}:${WP1_GID:-0}'
+    environment:
+      - CLIENT_API_URL=${CLIENT_API_URL:-http://localhost:${WP1_WEB_PORT:-5000}}
     env_file:
       # Optional overrides of the schema defaults in wp1/config.py (the
       # defaults already point at the in-network docker hostnames).
@@ -97,6 +99,7 @@ services:
     environment:
       - FLASK_DEBUG=1
       - FLASK_RUN_HOST=0.0.0.0
+      - CLIENT_API_URL=${CLIENT_API_URL:-http://localhost:${WP1_WEB_PORT:-5000}}
     command: flask --app wp1.web.app run
     env_file:
       # See the comment on the dev-workers service.
