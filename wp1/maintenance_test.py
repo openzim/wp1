@@ -1,5 +1,5 @@
 import time
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 from rq import Queue
 from rq.registry import StartedJobRegistry
@@ -19,13 +19,66 @@ class MaintenanceTest(BaseWpOneDbTest):
     def test_enqueue_all(
         self, mock_redis_connect, mock_wp10_connect, mock_enqueue_all, mock_restart
     ):
+        mock_wp10 = MagicMock()
         mock_redis_connect.return_value = self.redis
-        mock_wp10_connect.return_value = self.wp10db
+        mock_wp10_connect.return_value = mock_wp10
 
         maintenance.enqueue_all()
 
         mock_restart.assert_called_once_with()
-        mock_enqueue_all.assert_called_once_with(self.redis, self.wp10db)
+        mock_enqueue_all.assert_called_once_with(self.redis, mock_wp10)
+        mock_wp10.close.assert_called_once_with()
+
+    @patch("wp1.maintenance._restart_upload_workers")
+    @patch("wp1.maintenance.queues.enqueue_all_projects")
+    @patch("wp1.maintenance.wp10_connect")
+    @patch("wp1.maintenance.redis_connect")
+    def test_enqueue_all_closes_wp10db_on_error(
+        self, mock_redis_connect, mock_wp10_connect, mock_enqueue_all, mock_restart
+    ):
+        mock_wp10 = MagicMock()
+        mock_redis_connect.return_value = self.redis
+        mock_wp10_connect.return_value = mock_wp10
+        mock_enqueue_all.side_effect = RuntimeError("queue failure")
+
+        with self.assertRaises(RuntimeError):
+            maintenance.enqueue_all()
+
+        mock_wp10.close.assert_called_once_with()
+
+    @patch("wp1.maintenance.logic_project.update_global_articles_for_project_name")
+    @patch("wp1.maintenance.logic_project.project_names_to_update")
+    @patch("wp1.maintenance.wp10_connect")
+    @patch("wp1.maintenance.wiki_connect")
+    def test_rebuild_global_articles_closes_connections_on_error(
+        self, mock_wiki_connect, mock_wp10_connect, mock_project_names, mock_update
+    ):
+        mock_wikidb = MagicMock()
+        mock_wp10 = MagicMock()
+        mock_wiki_connect.return_value = mock_wikidb
+        mock_wp10_connect.return_value = mock_wp10
+        mock_project_names.return_value = [b"Water"]
+        mock_update.side_effect = RuntimeError("update failure")
+
+        with self.assertRaises(RuntimeError):
+            maintenance.rebuild_global_articles()
+
+        mock_wp10.close.assert_called_once_with()
+        mock_wikidb.close.assert_called_once_with()
+
+    @patch("wp1.maintenance.wp10_connect")
+    @patch("wp1.maintenance.wiki_connect")
+    def test_rebuild_global_articles_closes_wikidb_if_wp10_connect_fails(
+        self, mock_wiki_connect, mock_wp10_connect
+    ):
+        mock_wikidb = MagicMock()
+        mock_wiki_connect.return_value = mock_wikidb
+        mock_wp10_connect.side_effect = RuntimeError("wp10 unavailable")
+
+        with self.assertRaises(RuntimeError):
+            maintenance.rebuild_global_articles()
+
+        mock_wikidb.close.assert_called_once_with()
 
     @override_settings(ENV=Environment.PRODUCTION)
     def test_enqueue_global_production(self):
