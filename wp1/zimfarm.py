@@ -155,7 +155,13 @@ class ZimfarmClientTokenProvider:
                 timeout=REQUESTS_TIMEOUT,
                 headers={"User-Agent": WP1_USER_AGENT},
             )
-        else:
+            if response.status_code == 401:
+                logger.warning(
+                    "Zimfarm rejected the refresh token, re-authorizing with credentials"
+                )
+                self._refresh_token = None
+
+        if not self._refresh_token:
             logger.debug(
                 "Requesting auth token from %s with username/password",
                 get_zimfarm_url(),
