@@ -566,7 +566,7 @@ class ZimFarmTest(BaseWpOneDbTest):
     @patch("wp1.zimfarm.naive_utcnow")
     @patch("wp1.zimfarm.requests")
     @patch("wp1.zimfarm.get_zimfarm_url")
-    def test_token_provider_get_access_token_invalidates_on_refresh_401_auth_failure(
+    def test_token_provider_get_access_token_keeps_redis_on_refresh_401_auth_failure(
         self, mock_get_url, mock_requests, mock_naive_utcnow
     ):
         mock_get_url.return_value = "https://fake.farm/v2"
@@ -587,7 +587,19 @@ class ZimFarmTest(BaseWpOneDbTest):
         auth_response = MagicMock()
         auth_response.status_code = 500
         auth_response.raise_for_status.side_effect = requests.exceptions.HTTPError
-        mock_requests.post.side_effect = [refresh_response, auth_response]
+        auth_ok_response = MagicMock()
+        auth_ok_response.status_code = 200
+        auth_ok_response.json.return_value = {
+            "access_token": "new_token",
+            "refresh_token": "new_refresh",
+            "expires_time": "2023-01-01T13:00:00Z",
+        }
+        mock_requests.post.side_effect = [
+            refresh_response,
+            auth_response,
+            refresh_response,
+            auth_ok_response,
+        ]
         mock_requests.exceptions.HTTPError = requests.exceptions.HTTPError
 
         provider = ZimfarmClientTokenProvider()
@@ -595,10 +607,19 @@ class ZimFarmTest(BaseWpOneDbTest):
         with self.assertRaises(ZimFarmError):
             provider.get_access_token(redis)
 
-        redis.delete.assert_called_once_with("zimfarm.auth")
+        # Another worker may have stored a fresh token in the shared hash, so a
+        # failed re-authorize must not delete it.
+        redis.delete.assert_not_called()
         redis.hset.assert_not_called()
-        self.assertIsNone(provider._access_token)
-        self.assertIsNone(provider._refresh_token)
+
+        # The next call re-reads Redis and retries refresh -> authorize.
+        self.assertEqual("new_token", provider.get_access_token(redis))
+        redis.delete.assert_not_called()
+        self.assertEqual(4, mock_requests.post.call_count)
+        self.assertEqual(
+            "https://fake.farm/v2/auth/authorize",
+            mock_requests.post.call_args.args[0],
+        )
 
     @override_settings(
         ZIMFARM_AUTH_MODE="local",
