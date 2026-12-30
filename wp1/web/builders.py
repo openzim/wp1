@@ -476,11 +476,11 @@ def _handle_zimfarm_uploaded_zim(wp10db, task_id):
     if zim_schedule is None:
         return "Error: ZIM not found for task_id %s" % task_id, 500
 
-    if (
-        changed
-        and zim_schedule.s_remaining_generations is not None
-        and zim_schedule.s_remaining_generations > 0
-    ):
+    # A one-off ZIM has s_remaining_generations=None. A recurring schedule has
+    # a non-None count (number of scheduled runs still to come), so all
+    # completions, including the final scheduled run when the count reaches 0,
+    # still send a ready email. Repeated callbacks for the same task don't.
+    if changed and zim_schedule.s_remaining_generations is not None:
         emails.respond_to_zim_task_completed(wp10db, zim_task, zim_schedule)
     return "", 204
 
