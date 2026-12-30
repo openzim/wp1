@@ -253,6 +253,19 @@ of text than an actual article name.",
         actual = simple_builder_test.validate(**params)
         self.assertEqual(expected, actual)
 
+    def test_validate_list_size_counts_utf8_bytes_and_newlines(self):
+        builder = SimpleBuilder()
+        builder.MAX_LIST_SIZE = 10
+
+        self.assertEqual(
+            (["Nice", "Léon"], [], []),
+            builder.validate(list=["Nice", "Léon"]),
+        )
+        self.assertEqual(
+            ([], [], ["The list was longer than %s" % builder.MAX_LIST_DESC]),
+            builder.validate(list=["Paris", "Léon"]),
+        )
+
     def test_validate_max_size(self):
         simple_builder_test = SimpleBuilder()
         expected = (
