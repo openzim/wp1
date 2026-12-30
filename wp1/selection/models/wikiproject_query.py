@@ -13,17 +13,13 @@ def _encode(value: str | None) -> bytes | None:
     return value.encode("utf-8") if value else None
 
 
-def _project_name(wikiproject: str) -> bytes:
-    return wikiproject.strip().replace(" ", "_").encode("utf-8")
-
-
 class Builder(AbstractBuilder):
     """Articles of one WikiProject, filtered like the project's article table."""
 
     def _run_query(self, wp10db: Connection, params: Any, limit: int | None = None):
         return logic_rating.iterate_project_rating_by_type(
             wp10db,
-            _project_name(params["wikiproject"]),
+            logic_project.normalize_project_name(params["wikiproject"]),
             quality=_encode(params.get("quality")),
             importance=_encode(params.get("importance")),
             pattern=params.get("pattern") or None,
@@ -54,7 +50,7 @@ class Builder(AbstractBuilder):
             return ([], [], ["Missing WikiProject"])
 
         wp10db: Connection = params["wp10db"]
-        project_name = _project_name(wikiproject)
+        project_name = logic_project.normalize_project_name(wikiproject)
         if not logic_project.get_project_by_name(wp10db, project_name):
             return ([], [wikiproject], ["The WikiProject does not exist"])
 

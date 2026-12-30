@@ -3,18 +3,15 @@ from typing import Any
 from pymysql.connections import Connection
 
 from wp1.exceptions import Wp1FatalSelectionError
+from wp1.logic.project import normalize_project_name
 from wp1.selection.abstract_builder import AbstractBuilder
-
-
-def _project_name(project: str) -> bytes:
-    return project.strip().replace(" ", "_").encode("utf-8")
 
 
 def _get_articles(wp10db: Connection, include: list[str], exclude: list[str]) -> bytes:
     query = """SELECT DISTINCT r.r_article
                FROM ratings r
                WHERE r.r_namespace = 0 AND r.r_project IN %s"""
-    params = [[_project_name(project) for project in include]]
+    params = [[normalize_project_name(project) for project in include]]
     if exclude:
         query += """
                AND NOT EXISTS (
@@ -22,7 +19,7 @@ def _get_articles(wp10db: Connection, include: list[str], exclude: list[str]) ->
                    WHERE e.r_namespace = 0 AND e.r_article = r.r_article
                      AND e.r_project IN %s
                )"""
-        params.append([_project_name(project) for project in exclude])
+        params.append([normalize_project_name(project) for project in exclude])
 
     with wp10db.cursor() as cursor:
         cursor.execute(query, params)
@@ -62,7 +59,7 @@ class Builder(AbstractBuilder):
                 return ([], [], ["The %s parameter must be a list of strings" % kind])
 
         projects = params["include"] + params.get("exclude", [])
-        names = [_project_name(project) for project in projects]
+        names = [normalize_project_name(project) for project in projects]
         with params["wp10db"].cursor() as cursor:
             cursor.execute(
                 "SELECT p_project FROM projects WHERE p_project IN %s", (names,)
