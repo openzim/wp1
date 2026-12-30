@@ -77,6 +77,8 @@ export default {
   },
   created: async function () {
     this.projects = await this.getProjects();
+    // The user may have typed before the project list arrived.
+    this.filterResults();
     this.updateFromIncomingSearch(this.incomingSearch);
   },
   methods: {

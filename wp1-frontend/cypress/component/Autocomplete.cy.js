@@ -14,6 +14,7 @@ const results = () => cy.get('ul.results li');
 
 // Mounts the component and waits for its project list, so that no fetch is
 // still in flight (and caught by the next test's intercept) when a test ends.
+// cy.wait only covers the response, so also wait for the component to store it.
 const mountAutocomplete = (props = {}, options = {}) => {
   const onSelectProject = cy.spy().as('selectProject');
   cy.mount(Autocomplete, {
@@ -21,7 +22,9 @@ const mountAutocomplete = (props = {}, options = {}) => {
     ...options,
   }).as('mounted');
   cy.wait('@projects');
-  return cy.get('@mounted');
+  return cy.get('@mounted').should(({ wrapper }) => {
+    expect(wrapper.vm.projects).to.have.length.greaterThan(0);
+  });
 };
 
 describe('<Autocomplete />', () => {
@@ -94,6 +97,23 @@ describe('<Autocomplete />', () => {
       results()
         .then(($items) => [...$items].map((li) => li.textContent.trim()))
         .should('deep.equal', ['Alien', 'Alexandra Stan', 'Calvinism']);
+    });
+
+    it('shows matches for text typed before the project list loads', () => {
+      let respond;
+      const held = new Promise((resolve) => {
+        respond = resolve;
+      });
+      cy.intercept('GET', '**/v1/projects/', (req) =>
+        held.then(() => req.reply({ body: PROJECTS }))
+      ).as('projects');
+      cy.mount(Autocomplete);
+
+      input().type('al');
+      results().should('have.length', 0);
+      cy.then(() => respond());
+
+      results().should('have.length', 3).and('be.visible');
     });
 
     it('hides the list again when the input is cleared', () => {
