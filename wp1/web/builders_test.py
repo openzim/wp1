@@ -1852,7 +1852,7 @@ class BuildersTest(BaseWebTestcase):
     def test_update_zimfarm_status_one_off_zim_no_email(self, patched_respond):
         """A one-off ZIM (s_remaining_generations=None) never sends a scheduled email."""
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
