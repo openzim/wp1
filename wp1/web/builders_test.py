@@ -121,7 +121,7 @@ class BuildersTest(BaseWebTestcase):
             cursor.execute("SELECT 1 FROM builders WHERE b_id = %s", (builder_id,))
             return cursor.fetchone() is not None
 
-    def _insert_selections(self, builder_id, zim_status="FILE_READY"):
+    def _insert_selections(self, builder_id, zim_status="FILE_READY", is_scheduled=0):
         selections = [
             (
                 1,
@@ -170,14 +170,16 @@ class BuildersTest(BaseWebTestcase):
             )
             cursor.execute(
                 """INSERT INTO zim_tasks
-               (z_id, z_selection_id, z_task_id, z_status, z_zim_schedule_id)
+               (z_id, z_selection_id, z_task_id, z_status, z_zim_schedule_id,
+                z_is_scheduled)
              VALUES
-               (1, %s, %s, %s, %s)""",
+               (1, %s, %s, %s, %s, %s)""",
                 (
                     selections[2][0],
                     selections[2][6],
                     selections[2][7],
                     selections[2][8],
+                    is_scheduled,
                 ),
             )
         self.wp10db.commit()
@@ -1939,7 +1941,7 @@ class BuildersTest(BaseWebTestcase):
     @patch("wp1.web.emails.notify_user_for_scheduled_zim")
     def test_repeated_zim_upload_counts_once(self, notify_user):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id, zim_status="REQUESTED")
+        self._insert_selections(builder_id, zim_status="REQUESTED", is_scheduled=1)
         self._insert_zim_schedule(remaining_generations=3, email="test@example.com")
         payload = {
             "id": "task-id-1234",
