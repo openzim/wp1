@@ -4,10 +4,8 @@ from typing import Any
 
 from pyparsing.exceptions import ParseException
 import requests
-from rdflib.term import Literal, URIRef, Variable
 from rdflib.plugins.sparql import algebra
 from rdflib.plugins.sparql import parser
-from rdflib.plugins.sparql.parserutils import CompValue
 
 from wp1.constants import WIKIDATA_PREFIXES, WP1_USER_AGENT
 from wp1.exceptions import Wp1RetryableSelectionError, Wp1FatalSelectionError
@@ -47,21 +45,17 @@ class Builder(AbstractBuilder):
         parts = urllib.parse.urlsplit(value)
         return parts.netloc == project and parts.path.startswith("/wiki/")
 
-    def _extract_articles(
-        self, project: str, query: str, data: dict[str, Any]
-    ) -> list[str]:
+    def _extract_articles(self, project: str, data: dict[str, Any]) -> list[str]:
         """
         Method for getting article ids from the query results.
 
-        Takes the project that the query is for (like 'en.wikipedia.org'), the
-        original query, and the data returned from the SPARQL endpoint.
+        Takes the project that the query is for (like 'en.wikipedia.org') and
+        the data returned from the SPARQL endpoint. Columns are scanned in the
+        order the response lists them (the query's projection order), and the
+        first one holding article URLs for the project wins.
         """
-        # Parse the query so we can extract the variables that appear in it.
-        parse_results = parser.parseQuery(query)
-        q = algebra.translateQuery(parse_results, initNs=WIKIDATA_PREFIXES)
-
         bindings = data.get("results", {}).get("bindings", [])
-        for variable in [str(v) for v in q.algebra._vars]:
+        for variable in data.get("head", {}).get("vars", []):
             titles = [
                 self._article_id_from_url(row[variable]["value"])
                 for row in bindings
@@ -121,7 +115,7 @@ class Builder(AbstractBuilder):
         if len(r.content) > 1024 * 1024 * 10:
             raise Wp1FatalSelectionError("Wikidata response was larger than 10 MB")
 
-        articles = self._extract_articles(project, params_query, data)
+        articles = self._extract_articles(project, data)
 
         if articles:
             return "\n".join(articles).encode("utf-8")

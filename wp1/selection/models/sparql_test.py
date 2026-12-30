@@ -13,7 +13,7 @@ from wp1.selection.models.sparql import Builder as SparqlBuilder
 class SparqlBuilderTest(BaseWpOneDbTest):
     cats_uk_us_after_1950 = """
     #Cats born in the UK or US after 1950
-    SELECT ?cat
+    SELECT ?cat ?birth ?url
     WHERE
     {
       ?cat wdt:P31 wd:Q146;
@@ -30,6 +30,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
     french_query = cats_uk_us_after_1950.replace("en.wikipedia.org", "fr.wikipedia.org")
 
     json_return_value = {
+        "head": {"vars": ["cat", "birth", "url"]},
         "results": {
             "bindings": [
                 {
@@ -43,10 +44,11 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                     "url": {"value": "https://en.wikipedia.org/wiki/B%C3%A5r"},
                 },
             ]
-        }
+        },
     }
 
     french_return_value = {
+        "head": {"vars": ["cat", "birth", "url"]},
         "results": {
             "bindings": [
                 {
@@ -60,7 +62,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                     "url": {"value": "https://fr.wikipedia.org/wiki/B%C3%A5r"},
                 },
             ]
-        }
+        },
     }
 
     def setUp(self):
@@ -114,6 +116,33 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         response.json.assert_called_once()
         self.assertEqual("Foo\nBår".encode("utf-8"), actual)
 
+    @patch("wp1.selection.models.sparql.requests.post")
+    def test_build_uses_first_article_column_in_result_order(self, mock_post):
+        row = {
+            "city": {"value": "https://en.wikipedia.org/wiki/Paris"},
+            "country": {"value": "https://en.wikipedia.org/wiki/France"},
+        }
+        for first, second, expected in (
+            ("city", "country", b"Paris"),
+            ("country", "city", b"France"),
+        ):
+            with self.subTest(first=first):
+                query = f"""
+                    SELECT ?{first} ?{second} WHERE {{
+                        ?city schema:about ?item .
+                        ?item wdt:P17 ?state .
+                        ?country schema:about ?state .
+                    }}
+                """
+                mock_post.return_value.json.return_value = {
+                    "head": {"vars": [first, second]},
+                    "results": {"bindings": [row]},
+                }
+                actual = self.builder.build(
+                    "text/tab-separated-values", project="en.wikipedia.org", query=query
+                )
+                self.assertEqual(expected, actual)
+
     @patch("wp1.selection.models.sparql.requests")
     def test_build_optional_url_missing_from_first_result(self, mock_requests):
         query = """
@@ -127,6 +156,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         """
         response = MagicMock()
         response.json.return_value = {
+            "head": {"vars": ["item", "url"]},
             "results": {
                 "bindings": [
                     {"item": {"value": "http://www.wikidata.org/entity/Q1"}},
@@ -135,7 +165,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                         "url": {"value": "https://en.wikipedia.org/wiki/Foo"},
                     },
                 ]
-            }
+            },
         }
         mock_requests.post.return_value = response
 
@@ -156,6 +186,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         """
         response = MagicMock()
         response.json.return_value = {
+            "head": {"vars": ["url", "note"]},
             "results": {
                 "bindings": [
                     {
@@ -167,7 +198,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                         "note": {"value": "see https://en.wikipedia.org/wiki/Bar"},
                     },
                 ]
-            }
+            },
         }
         mock_requests.post.return_value = response
 
@@ -186,12 +217,13 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         """
         response = MagicMock()
         response.json.return_value = {
+            "head": {"vars": ["url"]},
             "results": {
                 "bindings": [
                     {"url": {"value": "https://bar.wikipedia.org/wiki/Foo"}},
                     {"url": {"value": "https://ar.wikipedia.org/wiki/Bar"}},
                 ]
-            }
+            },
         }
         mock_requests.post.return_value = response
 
@@ -205,6 +237,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
     def test_build_ignores_empty_article_titles(self, mock_requests):
         response = MagicMock()
         response.json.return_value = {
+            "head": {"vars": ["url"]},
             "results": {
                 "bindings": [
                     {"url": {"value": "https://en.wikipedia.org/wiki/"}},
@@ -213,7 +246,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                     {"url": {"value": "https://en.wikipedia.org/wiki/_"}},
                     {"url": {"value": "https://en.wikipedia.org/wiki/%5F%20"}},
                 ]
-            }
+            },
         }
         mock_requests.post.return_value = response
 
@@ -231,6 +264,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
         # article URL, as in https://en.wikipedia.org/wiki/AC/DC.
         response = MagicMock()
         response.json.return_value = {
+            "head": {"vars": ["cat", "birth", "url"]},
             "results": {
                 "bindings": [
                     {
@@ -249,7 +283,7 @@ class SparqlBuilderTest(BaseWpOneDbTest):
                         "url": {"value": "https://en.wikipedia.org/wiki/B%C3%A5r/Foo"},
                     },
                 ]
-            }
+            },
         }
         mock_requests.post.return_value = response
 
