@@ -25,7 +25,7 @@ services:
     restart: always
 
   minio:
-    image: minio/minio
+    image: pgsty/silo:RELEASE.2026-12-26T00-00-00Z
     container_name: wp1bot-minio-dev${WP1_SUFFIX:-}
     ports:
       - '${WP1_MINIO_PORT:-9000}:9000' #api
@@ -46,7 +46,7 @@ services:
       retries: 30
 
   createbuckets:
-    image: minio/mc
+    image: pgsty/mc:RELEASE.2026-12-26T00-00-00Z
     container_name: wp1bot-minio-setup${WP1_SUFFIX:-}
     depends_on:
       minio:
@@ -55,7 +55,7 @@ services:
       - wp1bot-dev
     volumes:
       - ./docker/minio/setup-buckets.sh:/setup-buckets.sh
-    entrypoint: ['/bin/sh', '/setup-buckets.sh']
+    entrypoint: ['/usr/bin/bash', '/setup-buckets.sh']
 
   dev-workers:
     build:
