@@ -46,6 +46,14 @@ class Builder(AbstractBuilder):
         return parts.netloc == project and parts.path.startswith("/wiki/")
 
     def _extract_articles(self, project: str, data: dict[str, Any]) -> list[str]:
+        """
+        Method for getting article ids from the query results.
+
+        Takes the project that the query is for (like 'en.wikipedia.org') and
+        the data returned from the SPARQL endpoint. Columns are scanned in the
+        order the response lists them (the query's projection order), and the
+        first one holding article URLs for the project wins.
+        """
         bindings = data.get("results", {}).get("bindings", [])
         for variable in data.get("head", {}).get("vars", []):
             titles = [
