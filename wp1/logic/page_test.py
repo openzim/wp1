@@ -176,14 +176,14 @@ class LogicPageMovesTest(BaseCombinedDbTest):
             },
         ]
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_no_redirect_no_move(self, unused_patched_site):
         move_data = logic_page.get_move_data(
             self.wp10db, self.wikidb, 0, b"Some Moved Article", datetime(1970, 1, 1)
         )
         self.assertIsNone(move_data)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect_from_api(self, patched_site):
         patched_site.api.side_effect = lambda *args, **kwargs: self.api_return
         move_data = logic_page.get_move_data(
@@ -195,7 +195,7 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         self.assertEqual(self.expected_title.encode("utf-8"), move_data["dest_title"])
         self.assertEqual(self.expected_dt, move_data["timestamp_dt"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_single_move_from_api(self, patched_site):
         patched_site.logevents.side_effect = lambda *args, **kwargs: self.le_return
         move_data = logic_page.get_move_data(
@@ -207,7 +207,7 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         self.assertEqual(self.expected_title.encode("utf-8"), move_data["dest_title"])
         self.assertEqual(self.expected_dt, move_data["timestamp_dt"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_most_recent_move_from_api(self, patched_site):
         patched_site.logevents.side_effect = lambda *args, **kwargs: self.le_multi
         move_data = logic_page.get_move_data(
@@ -219,7 +219,7 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         self.assertEqual(self.expected_title.encode("utf-8"), move_data["dest_title"])
         self.assertEqual(self.expected_dt, move_data["timestamp_dt"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect_too_old_from_api(self, patched_site):
         patched_site.api.side_effect = lambda *args, **kwargs: self.api_return
         move_data = logic_page.get_move_data(
@@ -227,7 +227,7 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         )
         self.assertIsNone(move_data)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_single_move_too_old_from_api(self, patched_site):
         patched_site.logevents.side_effect = lambda *args, **kwargs: self.le_return
         move_data = logic_page.get_move_data(
@@ -293,7 +293,7 @@ class LogicPageMovesTest(BaseCombinedDbTest):
         )
         self.assertIsNone(move_data)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_move_data_ignores_interwiki_redirect(self, patched_site):
         patched_site.api.return_value = {
             "query": {
