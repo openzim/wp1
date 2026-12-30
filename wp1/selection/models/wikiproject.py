@@ -3,25 +3,27 @@ from typing import Any
 from pymysql.connections import Connection
 
 from wp1.exceptions import Wp1FatalSelectionError
+from wp1.logic.project import normalize_project_name
 from wp1.selection.abstract_builder import AbstractBuilder
 
 
-def _get_articles_for_project(wp10db: Connection, project: str) -> list[str]:
-    with wp10db.cursor() as cursor:
-        cursor.execute(
-            "SELECT r_article FROM ratings WHERE r_namespace = 0 AND r_project = %s",
-            (project.strip().replace(" ", "_"),),
-        )
-        return [row["r_article"].decode("utf-8") for row in cursor.fetchall()]
+def _get_articles(wp10db: Connection, include: list[str], exclude: list[str]) -> bytes:
+    query = """SELECT DISTINCT r.r_article
+               FROM ratings r
+               WHERE r.r_namespace = 0 AND r.r_project IN %s"""
+    params = [[normalize_project_name(project) for project in include]]
+    if exclude:
+        query += """
+               AND NOT EXISTS (
+                   SELECT 1 FROM ratings e
+                   WHERE e.r_namespace = 0 AND e.r_article = r.r_article
+                     AND e.r_project IN %s
+               )"""
+        params.append([normalize_project_name(project) for project in exclude])
 
-
-def _project_exists(wp10db: Connection, project: str) -> bool:
     with wp10db.cursor() as cursor:
-        cursor.execute(
-            "SELECT 1 FROM projects WHERE p_project = %s",
-            (project.replace(" ", "_").encode("utf-8"),),
-        )
-        return cursor.fetchone() is not None
+        cursor.execute(query, params)
+        return b"\n".join(row["r_article"] for row in cursor)
 
 
 class Builder(AbstractBuilder):
@@ -38,20 +40,8 @@ class Builder(AbstractBuilder):
                 "Cannot create selection with empty `include` list"
             )
 
-        included_articles: set[str] = set()
-        for project in params["include"]:
-            included_articles.update(
-                _get_articles_for_project(params["wp10db"], project)
-            )
-
-        excluded_articles: set[str] = set()
-        for project in params.get("exclude", []):
-            excluded_articles.update(
-                _get_articles_for_project(params["wp10db"], project)
-            )
-
-        return "\n".join(included_articles.difference(excluded_articles)).encode(
-            "utf-8"
+        return _get_articles(
+            params["wp10db"], params["include"], params.get("exclude", [])
         )
 
     def validate(
@@ -68,10 +58,18 @@ class Builder(AbstractBuilder):
             ):
                 return ([], [], ["The %s parameter must be a list of strings" % kind])
 
+        projects = params["include"] + params.get("exclude", [])
+        names = [normalize_project_name(project) for project in projects]
+        with params["wp10db"].cursor() as cursor:
+            cursor.execute(
+                "SELECT p_project FROM projects WHERE p_project IN %s", (names,)
+            )
+            existing = {row["p_project"] for row in cursor}
+
         valid: list[str] = []
         invalid: list[str] = []
-        for project in params["include"] + params.get("exclude", []):
-            if _project_exists(params["wp10db"], project):
+        for project, name in zip(projects, names):
+            if name in existing:
                 valid.append(project)
             else:
                 invalid.append(project)

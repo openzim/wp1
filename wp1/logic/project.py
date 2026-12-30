@@ -198,6 +198,11 @@ def insert_or_update(wp10db, project):
     wp10db.commit()
 
 
+def normalize_project_name(name: str) -> bytes:
+    """Converts a user-typed WikiProject name to its p_project/r_project form."""
+    return name.strip().replace(" ", "_").encode("utf-8")
+
+
 def get_project_by_name(wp10db, project_name):
     with wp10db.cursor() as cursor:
         cursor.execute(
