@@ -34,9 +34,7 @@ class AbstractBuilder:
 
         if selection.data is None:
             raise ValueError("Cannot upload selection with no data")
-        upload_data = io.BytesIO()
-        upload_data.write(selection.data)
-        upload_data.seek(0)
+        upload_data = io.BytesIO(selection.data)
         logger.info("Uploading to path: %s " % object_key)
         s3.upload_fileobj(upload_data, key=object_key)
         selection.s_object_key = object_key

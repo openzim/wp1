@@ -1,3 +1,4 @@
+import io
 import logging
 import urllib.parse
 from typing import Any
@@ -44,12 +45,14 @@ class Builder(AbstractBuilder):
                     current_url,
                     headers={"User-Agent": WP1_USER_AGENT},
                     allow_redirects=False,
+                    stream=True,
                 )
             except requests.exceptions.RequestException as e:
                 logger.exception("Could not connect to Petscan server")
                 raise Wp1RetryableSelectionError("Could not connect to Petscan") from e
 
             if 300 <= resp.status_code < 400:
+                resp.close()
                 location = resp.headers.get("Location")
                 if not location:
                     raise Wp1FatalSelectionError(
@@ -101,11 +104,22 @@ class Builder(AbstractBuilder):
         resp = self._get_petscan_response(final_url)
         try:
             resp.raise_for_status()
+            articles = io.BytesIO()
+            for line in resp.iter_lines(chunk_size=65536):
+                title = line.strip()
+                if not title:
+                    continue
+                if articles.tell():
+                    articles.write(b"\n")
+                articles.write(title.replace(b" ", b"_"))
+            return articles.getvalue()
         except requests.exceptions.HTTPError as e:
             logger.exception("Error status received from Petscan server")
             raise Wp1FatalSelectionError("Error status from Petscan server") from e
-
-        return resp.text.encode("utf-8")
+        except requests.exceptions.RequestException as e:
+            raise Wp1RetryableSelectionError("Could not read Petscan response") from e
+        finally:
+            resp.close()
 
     def validate(
         self, **params: Any
