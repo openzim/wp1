@@ -121,7 +121,7 @@ class BuildersTest(BaseWebTestcase):
             cursor.execute("SELECT 1 FROM builders WHERE b_id = %s", (builder_id,))
             return cursor.fetchone() is not None
 
-    def _insert_selections(self, builder_id):
+    def _insert_selections(self, builder_id, zim_status="FILE_READY"):
         selections = [
             (
                 1,
@@ -147,7 +147,7 @@ class BuildersTest(BaseWebTestcase):
                 2,
                 "latest_object_key_tsv",
                 "task-id-1234",
-                "FILE_READY",
+                zim_status,
                 b"schedule_123",
             ),
             (
@@ -1632,7 +1632,7 @@ class BuildersTest(BaseWebTestcase):
         self, patched_notify_user, patched_utcnow
     ):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
@@ -1677,7 +1677,7 @@ class BuildersTest(BaseWebTestcase):
         self, patched_notify_user, patched_utcnow
     ):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
@@ -1721,7 +1721,7 @@ class BuildersTest(BaseWebTestcase):
         self, patched_utcnow, patched_notify_user
     ):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self.app = create_app()
         with self.override_db(self.app), self.app.test_client() as client:
             with client.session_transaction() as sess:
@@ -1743,7 +1743,7 @@ class BuildersTest(BaseWebTestcase):
     )
     def test_update_zimfarm_status_file_ready(self, patched_utcnow):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
@@ -1777,10 +1777,59 @@ class BuildersTest(BaseWebTestcase):
         self.assertEqual(b"FILE_READY", status["z_status"])
         self.assertEqual(b"20221225000102", status["z_updated_at"])
 
+    @patch("wp1.web.emails.notify_user_for_scheduled_zim")
+    def test_repeated_zim_upload_counts_once(self, notify_user):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id, zim_status="REQUESTED")
+        self._insert_zim_schedule(remaining_generations=3, email="test@example.com")
+        payload = {
+            "id": "task-id-1234",
+            "status": "succeeded",
+            "files": {"articles.zim": {"status": "uploaded"}},
+        }
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for day in (25, 26):
+                with patch(
+                    "wp1.logic.selection.utcnow",
+                    return_value=datetime.datetime(2022, 12, day),
+                ):
+                    response = client.post(
+                        "/v1/builders/zim/status?token=hook-token-abc", json=payload
+                    )
+                self.assertEqual(204, response.status_code)
+
+        with self.wp10db.cursor() as cursor:
+            cursor.execute(
+                """SELECT z_updated_at, s_remaining_generations
+                   FROM zim_tasks JOIN zim_schedules ON z_zim_schedule_id = s_id
+                   WHERE z_task_id = %s""",
+                ("task-id-1234",),
+            )
+            row = cursor.fetchone()
+        self.assertEqual(2, row["s_remaining_generations"])
+        self.assertEqual(b"20221225000000", row["z_updated_at"])
+        notify_user.assert_called_once()
+
+    @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
+    def test_repeated_zim_failure_notifies_once(self, notify_user):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id, zim_status="REQUESTED")
+        self._insert_zim_schedule(email="test@example.com")
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            for _ in range(2):
+                response = client.post(
+                    "/v1/builders/zim/status?token=hook-token-abc",
+                    json={"id": "task-id-1234", "status": "failed"},
+                )
+                self.assertEqual(204, response.status_code)
+        notify_user.assert_called_once()
+
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     def test_update_zimfarm_status_failed_scheduled(self, patched_notify_user):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
@@ -1808,7 +1857,7 @@ class BuildersTest(BaseWebTestcase):
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     def test_update_zimfarm_status_cancelled_scheduled(self, patched_notify_user):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self._insert_zim_schedule(
             schedule_id=b"schedule_123",
             builder_id=builder_id.encode("utf-8"),
@@ -1827,7 +1876,7 @@ class BuildersTest(BaseWebTestcase):
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     def test_update_zimfarm_status_failed_missing_schedule(self, patched_notify_user):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id)
+        self._insert_selections(builder_id, zim_status="REQUESTED")
         self.app = create_app()
         with self.override_db(self.app), self.app.test_client() as client:
             rv = client.post(
