@@ -139,20 +139,26 @@ def decrement_remaining_generations(wp10db: Connection, schedule_id: bytes) -> b
     updated_at = utcnow().strftime(TS_FORMAT_WP10).encode("utf-8")
     with wp10db.cursor() as cursor:
         cursor.execute(
-            "SELECT s_remaining_generations FROM zim_schedules WHERE s_id = %s",
-            (schedule_id,),
+            """UPDATE zim_schedules
+               SET s_remaining_generations = s_remaining_generations - 1,
+                   s_last_updated_at = %s
+               WHERE s_id = %s AND s_remaining_generations > 0""",
+            (updated_at, schedule_id),
         )
-        row = cursor.fetchone()
-        if (
-            not row
-            or not row["s_remaining_generations"]
-            or row["s_remaining_generations"] <= 0
-        ):
-            return False
-        new_value = row["s_remaining_generations"] - 1
+        updated = bool(cursor.rowcount)
+    wp10db.commit()
+    return updated
+
+
+def end_failed_schedule(wp10db: Connection, schedule_id: bytes, job_id: str) -> bool:
+    """End the failed job's schedule unless a new job has replaced it."""
+    updated_at = utcnow().strftime(TS_FORMAT_WP10).encode("utf-8")
+    with wp10db.cursor() as cursor:
         cursor.execute(
-            "UPDATE zim_schedules SET s_remaining_generations = %s, s_last_updated_at = %s WHERE s_id = %s",
-            (new_value, updated_at, schedule_id),
+            """UPDATE zim_schedules
+               SET s_remaining_generations = 0, s_last_updated_at = %s
+               WHERE s_id = %s AND s_rq_job_id = %s AND s_remaining_generations > 0""",
+            (updated_at, schedule_id, job_id),
         )
         updated = bool(cursor.rowcount)
     wp10db.commit()

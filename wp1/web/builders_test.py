@@ -1973,9 +1973,9 @@ class BuildersTest(BaseWebTestcase):
         notify_user.assert_called_once()
 
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
-    def test_repeated_zim_failure_notifies_once(self, notify_user):
+    def test_repeated_zim_failure_counts_and_notifies_once(self, notify_user):
         builder_id = self._insert_builder()
-        self._insert_selections(builder_id, zim_status="REQUESTED")
+        self._insert_selections(builder_id, zim_status="REQUESTED", is_scheduled=1)
         self._insert_zim_schedule(email="test@example.com")
         self.app = create_app()
         with self.override_db(self.app), self.app.test_client() as client:
@@ -1985,7 +1985,28 @@ class BuildersTest(BaseWebTestcase):
                     json={"id": "task-id-1234", "status": "failed"},
                 )
                 self.assertEqual(204, response.status_code)
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            status = client.get(f"/v1/builders/{builder_id}/zim/status").get_json()
+        self.assertEqual(2, status["active_schedule"]["remaining_generations"])
         notify_user.assert_called_once()
+        self.assertFalse(notify_user.call_args.kwargs["schedule_ended"])
+
+    def test_last_scheduled_zim_failure_without_email_exhausts_schedule(self):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id, zim_status="REQUESTED", is_scheduled=1)
+        self._insert_zim_schedule(remaining_generations=1)
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            response = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={"id": "task-id-1234", "status": "failed"},
+            )
+            self.assertEqual(204, response.status_code)
+            status = client.get(f"/v1/builders/{builder_id}/zim/status").get_json()
+        self.assertEqual("FAILED", status["status"])
+        self.assertIsNone(status["active_schedule"])
 
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     def test_update_zimfarm_status_failed_scheduled(self, patched_notify_user):
@@ -2006,11 +2027,15 @@ class BuildersTest(BaseWebTestcase):
 
         with self.wp10db.cursor() as cursor:
             cursor.execute(
-                'SELECT z_status FROM zim_tasks WHERE z_task_id = "task-id-1234"'
+                """SELECT z_status, s_remaining_generations
+                   FROM zim_tasks JOIN zim_schedules ON z_zim_schedule_id = s_id
+                   WHERE z_task_id = %s""",
+                ("task-id-1234",),
             )
             status = cursor.fetchone()
 
         self.assertEqual(b"FAILED", status["z_status"])
+        self.assertEqual(3, status["s_remaining_generations"])
         patched_notify_user.assert_called_once()
         self.assertEqual(b"schedule_123", patched_notify_user.call_args[0][1].s_id)
         self.assertFalse(patched_notify_user.call_args.kwargs["schedule_ended"])

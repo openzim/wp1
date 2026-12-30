@@ -568,7 +568,7 @@ class EmailsTest(BaseWpOneDbTest):
     @patch("wp1.web.emails.wp10_connect")
     def test_respond_to_scheduled_zim_job_failed(self, mock_connect, mock_notify):
         mock_connect.return_value = self.wp10db
-        job = Mock()
+        job = Mock(id="test-job-id")
         job.args = [Mock(), self.zim_schedule.s_id]
 
         with patch.object(self.wp10db, "close") as mock_close:
@@ -578,6 +578,31 @@ class EmailsTest(BaseWpOneDbTest):
         mock_notify.assert_called_once()
         self.assertEqual(self.zim_schedule.s_id, mock_notify.call_args[0][1].s_id)
         self.assertTrue(mock_notify.call_args.kwargs["schedule_ended"])
+        schedule = zim_schedules.get_zim_schedule(self.wp10db, self.zim_schedule.s_id)
+        if schedule is None:
+            self.fail("The failed schedule was deleted")
+        self.assertEqual(0, schedule.s_remaining_generations)
+        self.assertIsNone(
+            zim_schedules.find_active_recurring_schedule_for_builder(
+                self.wp10db, self.zim_schedule.s_builder_id
+            )
+        )
+
+    @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
+    @patch("wp1.web.emails.wp10_connect")
+    def test_failed_job_does_not_end_replacement_schedule(
+        self, mock_connect, mock_notify
+    ):
+        mock_connect.return_value = self.wp10db
+        job = Mock(id="old-job-id")
+        job.args = [Mock(), self.zim_schedule.s_id]
+
+        with patch.object(self.wp10db, "close"):
+            respond_to_scheduled_zim_job_failed(job, None, None, None, None)
+
+        schedule = zim_schedules.get_zim_schedule(self.wp10db, self.zim_schedule.s_id)
+        self.assertEqual(self.zim_schedule, schedule)
+        mock_notify.assert_not_called()
 
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     @patch("wp1.web.emails.wp10_connect")
@@ -585,7 +610,7 @@ class EmailsTest(BaseWpOneDbTest):
         self, mock_connect, mock_notify
     ):
         mock_connect.return_value = self.wp10db
-        job = Mock()
+        job = Mock(id="test-job-id")
         job.args = [Mock(), b"deleted-schedule"]
 
         with patch.object(self.wp10db, "close"):

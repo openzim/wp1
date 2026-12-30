@@ -454,10 +454,13 @@ def _handle_zimfarm_task_failure(wp10db, task_id, status):
     zim_schedule = logic_zim_schedules.get_zim_schedule(
         wp10db, zim_task.z_zim_schedule_id
     )
-    if zim_schedule is not None:
-        emails.notify_user_for_failed_scheduled_zim(
-            wp10db, zim_schedule, schedule_ended=False
-        )
+    if zim_schedule is None:
+        return
+    if zim_task.z_is_scheduled:
+        logic_zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id)
+    emails.notify_user_for_failed_scheduled_zim(
+        wp10db, zim_schedule, schedule_ended=False
+    )
 
 
 def _handle_zimfarm_uploaded_zim(wp10db, task_id):
