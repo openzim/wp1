@@ -52,13 +52,11 @@ Pull requests should be focused and address a single concern. Include a clear de
 
 In general, we are okay with contributors using AI tools to help them write code. We do it ourselves. However, the maintainers of this project are not interested in wasting time reviewing low effort or low quality PRs _in general_. Unfortunately, AI tools can sometimes make it easy to create such PRs. When using these tools, make sure they are in service of your own contribution efforts. That is, the tool should _assist you_ not _replace you_.
 
-To be completely explicit, please do not point an LLM at one of our issues, have it write a PR that you didn't look at, ask us to review it, and then simply feed our feedback back into the tool. We could do that ourselves, thank you anyways.
+If you point your agent at one of our issues and have it write a PR that you didn't look at, don't be surprised if we point our agent at the PR to do the review, patch it, and close it.
 
 Basically, you should be able to understand, explain, and justify any code that an AI tool contributes to your PR.
 
-Since there has been some confusion, we will be explicit that using AI to write PR descriptions, even if the code itself was completely written manually, does nothing to demonstrate the principle stated above. It's okay if English isn't your first language, there's no need to "polish up" a PR description. We will ask for clarification if any is needed.
-
-And if you use an AI tool, please be honest about it when asked. Attempting to mask the use of AI and "pass it off as one's own" is distasteful to say the least, and will make us not want to work with you.
+Finally, all PRs written with AI tools _must_ disclose that fact. It's enough to write "PR written with AI assistance" at the bottom of the PR description. Attempting to mask the use of AI and "pass it off as one's own" is distasteful to say the least, and will make us not want to work with you.
 
 ## Questions?
 
