@@ -46,8 +46,11 @@ class Builder(AbstractBuilder):
             isinstance(item, str) for item in raw_list
         ):
             return "List parameter must be a list of strings"
-        if len(("").join(raw_list)) > self.MAX_LIST_SIZE:
-            return "The list was longer than %s" % self.MAX_LIST_DESC
+        size = len(raw_list) - 1  # Newlines between entries.
+        for item in raw_list:
+            size += len(item.encode("utf-8"))
+            if size > self.MAX_LIST_SIZE:
+                return "The list was longer than %s" % self.MAX_LIST_DESC
         return None
 
     def _project_domain(self, params: dict[str, Any]) -> str:
