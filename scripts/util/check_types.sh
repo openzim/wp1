@@ -23,10 +23,15 @@ TYPED_FILES=(
   wp1/models/wp10/zim_schedule.py
   wp1/logic/api/page.py
   wp1/logic/builder.py
+  wp1/logic/category.py
+  wp1/logic/log.py
   wp1/logic/move.py
   wp1/logic/page.py
   wp1/logic/rating.py
   wp1/logic/selection.py
+  wp1/logic/sites.py
+  wp1/logic/users.py
+  wp1/logic/util.py
   wp1/logic/zim_files.py
   wp1/logic/zim_schedules.py
   wp1/selection/abstract_builder.py
