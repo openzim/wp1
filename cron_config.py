@@ -10,7 +10,7 @@ Cron strings are evaluated in UTC (RQ uses rq.utils.now(), which is UTC).
 
 from rq import cron
 
-from wp1 import constants, maintenance
+from wp1 import constants, maintenance, npp
 from wp1.config import get_settings
 from wp1.environment import Environment
 from wp1.logic import rating as logic_rating
@@ -32,11 +32,17 @@ cron.register(
     failure_ttl=constants.JOB_FAILURE_TTL,
 )
 
-# The daily maintenance jobs only run in production (in dev there is no data
-# pipeline to drive; this matches the old workers image, where dev ran no
-# system cron). All three go to the single-worker 'maintenance' queue, which
-# serializes them if one runs long.
 if get_settings().ENV == Environment.PRODUCTION:
+    cron.register(
+        npp.publish_selection,
+        "materializer",
+        cron="0 * * * *",
+        ttl=3600,
+        job_timeout=constants.JOB_TIMEOUT,
+        failure_ttl=constants.JOB_FAILURE_TTL,
+    )
+
+    # The daily maintenance jobs share a single worker so they cannot overlap.
     cron.register(
         maintenance.enqueue_all,
         "maintenance",

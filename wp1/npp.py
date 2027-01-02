@@ -1,10 +1,12 @@
+import io
 import logging
 import pickle
 from datetime import timedelta
 
-from wp1 import api, app_logging
+from wp1 import api, app_logging, constants
 from wp1.logic import rating as logic_rating
 from wp1.redis_db import connect as redis_connect
+from wp1.storage import connect_storage
 from wp1.templates import env as jinja_env
 from wp1.wiki_db import connect as wiki_connect
 from wp1.wp10_db import connect as wp10_connect
@@ -30,6 +32,21 @@ def fetch_backlog(wikidb):
             AND p.page_is_redirect = 0
         """)
         return {row["page_title"]: row["ptrp_created"] for row in cursor.fetchall()}
+
+
+def publish_selection() -> None:
+    wikidb = wiki_connect()
+    try:
+        backlog = fetch_backlog(wikidb)
+    finally:
+        wikidb.close()
+
+    data = io.BytesIO(b"\n".join(sorted(backlog)))
+    connect_storage().upload_fileobj(
+        data,
+        key=f"selections/npp.{constants.WIKI_DBNAME}.tsv",
+        ExtraArgs={"ContentType": "text/tab-separated-values; charset=utf-8"},
+    )
 
 
 def get_backlog(redis, wikidb):
