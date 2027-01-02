@@ -7,4 +7,4 @@ class User:
 
     u_id: str = attr.ib()
     u_username: str = attr.ib()
-    u_email: str = attr.ib(default=None)
+    u_email: str | None = attr.ib(default=None)
