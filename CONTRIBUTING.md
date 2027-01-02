@@ -56,7 +56,7 @@ If you point your agent at one of our issues and have it write a PR that you did
 
 Basically, you should be able to understand, explain, and justify any code that an AI tool contributes to your PR.
 
-Finally, all PRs written with AI tools _must_ disclose that fact. It's enough to write "PR written with AI assistance" at the bottom of the PR description. Attempting to mask the use of AI and "pass it off as one's own" is distasteful to say the least, and will make us not want to work with you.
+Finally, all PRs written with AI tools _must_ disclose that fact. It's enough to check the "PR written with AI assistance" box in the PR template, or to write that at the bottom of the PR description. If the description doesn't say either way, a bot will leave a comment asking. Attempting to mask the use of AI and "pass it off as one's own" is distasteful to say the least, and will make us not want to work with you.
 
 ## Questions?
 

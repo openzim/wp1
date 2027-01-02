@@ -1,0 +1,72 @@
+# Comment on pull requests whose description doesn't say whether AI tools were
+# used (see CONTRIBUTING.md). The comment is removed once the author answers.
+# This is only a prompt: it never fails the PR.
+name: AI disclosure
+
+on:
+  # pull_request gets a read-only token for PRs from forks, so it can't
+  # comment. pull_request_target can, but runs with a privileged token: NEVER
+  # check out or execute code from the PR in this workflow.
+  pull_request_target:
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+concurrency:
+  group: ai-disclosure-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  prompt:
+    if: github.event.pull_request.state == 'open' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const MARKER = '<!-- ai-disclosure-prompt -->';
+            const pr = context.payload.pull_request;
+
+            // Drop HTML comments and unchecked boxes, so that an untouched
+            // PR template doesn't count as an answer.
+            const answer = (pr.body ?? '')
+              .replace(/<!--[\s\S]*?-->/g, '')
+              .replace(/^\s*[-*+] \[\s*\].*$/gm, '');
+            // Any mention of an AI tool counts, not just the template wording.
+            // "Cursor" is left out because it usually means a database cursor.
+            const disclosed =
+              /\b(AI|LLMs?|Claude|Codex|ChatGPT|Copilot|Gemini)\b/i.test(answer);
+
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...context.repo, issue_number: pr.number, per_page: 100 },
+            );
+            const prompt = comments.find(
+              (c) => c.user?.type === 'Bot' && c.body?.startsWith(MARKER),
+            );
+
+            if (disclosed && prompt) {
+              await github.rest.issues.deleteComment({
+                ...context.repo,
+                comment_id: prompt.id,
+              });
+            } else if (!disclosed && !prompt) {
+              const policy = `${context.payload.repository.html_url}/blob/main/CONTRIBUTING.md#usage-of-llmsai-coding-assistants`;
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: pr.number,
+                body: [
+                  MARKER,
+                  `Thanks for the PR, @${pr.user.login}! Were AI tools used to write it? Our [contribution guidelines](${policy}) require disclosing that. Using them is fine, we just ask that you say so.`,
+                  '',
+                  'Please edit the PR description to include one of these lines:',
+                  '',
+                  '- PR written with AI assistance',
+                  '- No AI tools were used',
+                  '',
+                  'This comment will disappear once you do.',
+                ].join('\n'),
+              });
+            }
