@@ -85,6 +85,39 @@ You may need to install the `jq` tool with
   up -d
   ```
 
+## Live ZIM integration test
+
+Run the **Zimfarm integration** workflow manually on a trusted branch. It
+starts a fresh development stack and a worker with access to the Docker
+socket. The test uses public offliner definitions and English Wikipedia
+content. It submits work to the local Zimfarm.
+
+To run locally, use the default ports and the development login (leave
+MediaWiki OAuth credentials unset). Before starting the stack, set
+`ZIMFARM_HOOK_TOKEN` to a random value in the root `.env` so WP1 receives
+completion events. Set `ZIMFARM_S3_URL=http://minio:9000/org-kiwix-dev-zims`
+so WP1 can check the file inside Docker. Follow the setup above and
+[migrate the dev database](../dev-db/README.md#migrating-the-dev-database).
+
+Install Node, pnpm and zim-tools, then run the following commands from
+the repository root.
+
+```sh
+cd wp1-frontend
+pnpm install --frozen-lockfile
+pnpm exec cypress install
+pnpm exec cypress run --config-file cypress.zimfarm.config.js
+cd cypress/downloads
+zimcheck -C landmarks.zim
+zimdump list landmarks.zim | grep -Fx Eiffel_Tower
+zimdump list landmarks.zim | grep -Fx Statue_of_Liberty
+```
+
+The test creates a Simple Selection, requests a ZIM without pictures and
+waits up to 40 page polls (about 20 minutes) for the download link. It
+uses the host port for the final MinIO download. The normal Cypress suite
+does not run this spec.
+
 ## Caveat: parallel dev stacks
 
 The Zimfarm UI config (`zimfarm_ui_dev/config.json`) hardcodes the API URL
