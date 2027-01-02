@@ -145,18 +145,6 @@ export default {
     projectB: function () {
       this.syncProjectsInRoute();
     },
-    projectAQuality: function (quality) {
-      this.onRatingFilterChange('quality', quality);
-    },
-    projectAImportance: function (importance) {
-      this.onRatingFilterChange('importance', importance);
-    },
-    projectBQuality: function (qualityB) {
-      this.onRatingFilterChange('qualityB', qualityB);
-    },
-    projectBImportance: function (importanceB) {
-      this.onRatingFilterChange('importanceB', importanceB);
-    },
   },
   methods: {
     navigateCompare: function (queryOverrides = {}) {
@@ -177,11 +165,21 @@ export default {
         },
       });
     },
-    onRatingFilterChange: function (key, value) {
-      if ((value || undefined) === (this.$route.query[key] || undefined)) {
+    onRatingFilterChange: function (suffix, { quality, importance }) {
+      const qualityKey = 'quality' + suffix;
+      const importanceKey = 'importance' + suffix;
+      const query = this.$route.query;
+      if (
+        quality === (query[qualityKey] || '') &&
+        importance === (query[importanceKey] || '')
+      ) {
         return;
       }
-      this.navigateCompare({ [key]: value || undefined, page: undefined });
+      this.navigateCompare({
+        [qualityKey]: quality || undefined,
+        [importanceKey]: importance || undefined,
+        page: undefined,
+      });
     },
     syncProjectsInRoute: function () {
       if (
@@ -207,10 +205,12 @@ export default {
     onProjectARatingSelect: function (event) {
       this.projectAQuality = event.quality;
       this.projectAImportance = event.importance;
+      this.onRatingFilterChange('', event);
     },
     onProjectBRatingSelect: function (event) {
       this.projectBQuality = event.quality;
       this.projectBImportance = event.importance;
+      this.onRatingFilterChange('B', event);
     },
     // The compare-mode filter bar commits the name filter and pagination in
     // one push (there are no shared rating filters in compare mode).

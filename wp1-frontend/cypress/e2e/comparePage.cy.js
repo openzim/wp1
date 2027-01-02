@@ -325,6 +325,54 @@ describe('the compare projects page', () => {
       cy.url().should('not.include', 'qualityB=A-Class');
     });
 
+    it('clears both unsupported ratings in the URL and article request on a project switch', () => {
+      cy.intercept('v1/projects/Alien/category_links/sorted', {
+        quality: { 'Book-Class': 'Book' },
+        importance: { 'Core biography articles': 'Core biography articles' },
+      });
+      cy.fixture('articles_alien_predator.json').then((articles) => {
+        cy.intercept('v1/projects/*/articles?*', (req) => {
+          if (req.query.quality || req.query.importance) {
+            req.reply({
+              articles: [],
+              pagination: { ...articles.pagination, total: 0, total_pages: 0 },
+            });
+            return;
+          }
+          req.alias = 'clearedRatings';
+          req.reply({
+            ...articles,
+            articles: articles.articles.map((article) => [article, article]),
+          });
+        });
+      });
+
+      cy.visit(
+        '/#/compare/Alien/Aesthetics?quality=Book-Class&importance=Core+biography+articles&qualityB=FA-Class'
+      );
+      cy.get('#project-a-quality').should('have.value', 'Book-Class');
+      cy.get('#project-a-importance').should(
+        'have.value',
+        'Core biography articles'
+      );
+      cy.contains('No results to display');
+
+      cy.get('input.search').first().clear().type('Water');
+      cy.contains('.results:visible .result', /^Water$/).click();
+
+      cy.get('#project-a-quality').should('have.value', '');
+      cy.get('#project-a-importance').should('have.value', '');
+      cy.location('hash').should(
+        'eq',
+        '#/compare/Water/Aesthetics?qualityB=FA-Class'
+      );
+      cy.wait('@clearedRatings').its('request.query').should('deep.equal', {
+        projectB: 'Aesthetics',
+        qualityB: 'FA-Class',
+      });
+      cy.contains('Alien vs. Predator (film)');
+    });
+
     it('renders Project B rating classes that do not exist in Project A', () => {
       cy.fixture('category_links_alien.json').then((alienLinks) => {
         const projectALinks = { ...alienLinks };
