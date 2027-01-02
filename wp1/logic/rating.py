@@ -110,13 +110,16 @@ def update_assessment_cache() -> AssessmentNumbers:
     from wp1.wp10_db import connect as wp10_connect
 
     wp10db = wp10_connect()
-    redis = redis_connect()
+    try:
+        redis = redis_connect()
 
-    logger.info("Refreshing cached assessment numbers")
-    data = get_all_assessment_numbers(wp10db)
-    cache_assessment_numbers(redis, data)
-    logger.info("Refreshed cached assessment numbers for %d projects", len(data))
-    return data
+        logger.info("Refreshing cached assessment numbers")
+        data = get_all_assessment_numbers(wp10db)
+        cache_assessment_numbers(redis, data)
+        logger.info("Refreshed cached assessment numbers for %d projects", len(data))
+        return data
+    finally:
+        wp10db.close()
 
 
 def get_project_ratings(wp10db: Connection, project_name: bytes) -> list[Rating]:

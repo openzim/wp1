@@ -51,7 +51,10 @@ def enqueue_all():
         return
     _restart_upload_workers()
     wp10db = wp10_connect()
-    queues.enqueue_all_projects(redis, wp10db)
+    try:
+        queues.enqueue_all_projects(redis, wp10db)
+    finally:
+        wp10db.close()
 
 
 def update_global_articles():
@@ -102,10 +105,17 @@ def rebuild_global_articles():
     (see update_global_articles).
     """
     wikidb = wiki_connect()
-    wp10db = wp10_connect()
-
-    for project_name in logic_project.project_names_to_update(wikidb):
-        logic_project.update_global_articles_for_project_name(wp10db, project_name)
+    try:
+        wp10db = wp10_connect()
+        try:
+            for project_name in logic_project.project_names_to_update(wikidb):
+                logic_project.update_global_articles_for_project_name(
+                    wp10db, project_name
+                )
+        finally:
+            wp10db.close()
+    finally:
+        wikidb.close()
 
 
 def is_paused(redis: Redis) -> bool:
