@@ -73,6 +73,50 @@ class NppTest(BaseCombinedDbTest):
             actual,
         )
 
+    @patch("wp1.npp.connect_storage")
+    @patch("wp1.npp.wiki_connect")
+    def test_publish_selection(self, wiki_connect, connect_storage):
+        wiki_connect.return_value.cursor = self.wikidb.cursor
+        with self.wikidb.cursor() as cursor:
+            cursor.execute(
+                "UPDATE page SET page_title = %s WHERE page_id = 6",
+                ("München".encode("utf-8"),),
+            )
+
+        npp.publish_selection()
+
+        upload = connect_storage.return_value.upload_fileobj
+        upload.assert_called_once()
+        self.assertEqual(upload.call_args.kwargs["key"], "selections/npp.enwiki.tsv")
+        self.assertEqual(
+            upload.call_args.args[0].read(),
+            "München\nSaint_Bar\nSaint_Foo".encode("utf-8"),
+        )
+        wiki_connect.return_value.close.assert_called_once()
+
+    @patch("wp1.npp.connect_storage")
+    @patch("wp1.npp.wiki_connect")
+    def test_publish_empty_selection(self, wiki_connect, connect_storage):
+        wiki_connect.return_value.cursor = self.wikidb.cursor
+        with self.wikidb.cursor() as cursor:
+            cursor.execute("UPDATE pagetriage_page SET ptrp_reviewed = 1")
+
+        npp.publish_selection()
+
+        upload = connect_storage.return_value.upload_fileobj
+        self.assertEqual(upload.call_args.args[0].read(), b"")
+
+    @patch("wp1.npp.connect_storage")
+    @patch("wp1.npp.wiki_connect")
+    def test_publish_selection_query_failure(self, wiki_connect, connect_storage):
+        wiki_connect.return_value.cursor.side_effect = RuntimeError
+
+        with self.assertRaises(RuntimeError):
+            npp.publish_selection()
+
+        connect_storage.assert_not_called()
+        wiki_connect.return_value.close.assert_called_once()
+
     def test_get_backlog_caches(self):
         expected = npp.get_backlog(self.redis, self.wikidb)
         wikidb = MagicMock()

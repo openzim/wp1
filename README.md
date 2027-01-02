@@ -255,6 +255,14 @@ production box. Rollbacks, one-off operational scripts, SSH access to the box,
 and the Redis persistence rules are all documented in
 [scripts/wp1/README.md](scripts/wp1/README.md).
 
+### New Pages Patrol selection
+
+In production, WP1 refreshes `selections/npp.enwiki.tsv` in the public
+selection bucket every hour. Download it relative to `CLIENT_S3_URL`.
+It contains one UTF-8 article title per line, with underscores for spaces.
+It includes unreviewed English Wikipedia articles across all projects and
+excludes redirects and pages outside the main namespace.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for code standards, testing
