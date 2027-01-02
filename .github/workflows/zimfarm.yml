@@ -1,0 +1,77 @@
+name: Zimfarm integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  create-zim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_FILE: docker-compose-dev.yml
+      COMPOSE_PROFILES: zimfarm,zimfarm-worker
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: wp1-frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: wp1-frontend/pnpm-lock.yaml
+
+      - name: Start WP1 and a fresh Zimfarm
+        run: |
+          echo "ZIMFARM_HOOK_TOKEN=$(openssl rand -hex 32)" > .env
+          echo "ZIMFARM_S3_URL=http://minio:9000/org-kiwix-dev-zims" >> .env
+          docker compose up -d --build dev-web dev-workers createbuckets zimfarm-api
+          docker compose wait createbuckets
+          curl -fsS --retry 30 --retry-delay 3 --retry-all-errors \
+            http://localhost:8004/v2/healthcheck -o /dev/null
+          timeout 120 bash -c 'until docker compose exec -T dev-database mysqladmin ping -h 127.0.0.1 --silent; do sleep 2; done'
+          docker compose exec -T -w /usr/src/app/db/dev -e PYTHONPATH=/usr/src/app dev-web \
+            yoyo apply --batch --database mysql://root:wikipedia@dev-database:3306/enwp10_dev
+          curl -fsS --retry 30 --retry-delay 3 --retry-all-errors \
+            http://localhost:5000/v1/oauth/initiate -o /dev/null
+
+      - name: Register mwoffliner and start the worker
+        run: |
+          (cd docker/zimfarm && ./create_offliners.sh && ./create_worker.sh)
+          docker compose up -d --no-deps zimfarm-worker-manager
+
+      - name: Run the live Cypress test
+        working-directory: wp1-frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec cypress install
+          pnpm build --mode development
+          python3 -m http.server 5173 --directory dist &
+          pnpm exec cypress run --config-file cypress.zimfarm.config.js
+
+      - name: Verify the archive and both requested articles
+        working-directory: wp1-frontend/cypress/downloads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zim-tools
+          zimcheck -C landmarks.zim
+          zimdump list landmarks.zim > entries.txt
+          grep -Fx Eiffel_Tower entries.txt
+          grep -Fx Statue_of_Liberty entries.txt
+
+      - name: Show service status on failure
+        if: failure()
+        run: docker compose ps -a
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: zimfarm-screenshots
+          path: wp1-frontend/cypress/screenshots
+          if-no-files-found: ignore
