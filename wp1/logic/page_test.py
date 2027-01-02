@@ -347,7 +347,7 @@ class LogicPageMoveDbTest(BaseWpOneDbTest):
 
     def setUp(self):
         super().setUp()
-        self.project = Project(p_project=b"Testing", p_timestamp="201001010000")
+        self.project = Project(p_project=b"Testing", p_timestamp=b"201001010000")
         logic_project.insert_or_update(self.wp10db, self.project)
 
         self.old_ns = 0
