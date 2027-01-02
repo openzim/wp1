@@ -164,6 +164,28 @@ class QueuesTest(BaseWpOneDbTest):
         for name in custom_names:
             mock_enqueue_custom.assert_any_call(self.redis, name)
 
+        mock_db_connect.return_value.close.assert_called_once_with()
+
+    @patch("wp1.queues.logic_project.project_names_to_update")
+    @patch("wp1.queues.wiki_connect")
+    @patch("wp1.queues.Queue")
+    def test_enqueue_all_closes_wikidb_on_error(
+        self, mock_queue, mock_db_connect, mock_names
+    ):
+        mock_wikidb = MagicMock()
+        mock_db_connect.return_value = mock_wikidb
+        mock_names.side_effect = RuntimeError("replica failure")
+        update_q = MagicMock(count=0)
+        upload_q = MagicMock(count=0)
+        mock_queue.side_effect = lambda name, connection=None: (
+            update_q if name == "update" else upload_q
+        )
+
+        with self.assertRaises(RuntimeError):
+            queues.enqueue_all_projects(self.redis, self.wp10db)
+
+        mock_wikidb.close.assert_called_once_with()
+
     def test_next_update_time_empty(self):
         actual = queues.next_update_time(self.redis, b"Some_Project")
         self.assertIsNone(actual)

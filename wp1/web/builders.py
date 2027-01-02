@@ -442,9 +442,9 @@ def _is_valid_zimfarm_hook_token(expected_token, provided_token):
 
 
 def _handle_zimfarm_task_failure(wp10db, task_id, status):
-    """Mark a ZIM task FAILED and notify the user if it was a failed scheduled run."""
+    """Mark a ZIM task FAILED, count it if scheduled, and notify on failure."""
     changed = logic_selection.update_zimfarm_task(wp10db, task_id, "FAILED")
-    if not changed or status != "failed":
+    if not changed:
         return
 
     zim_task = logic_zim_tasks.get_zim_task_by_task_id(wp10db, task_id)
@@ -454,10 +454,15 @@ def _handle_zimfarm_task_failure(wp10db, task_id, status):
     zim_schedule = logic_zim_schedules.get_zim_schedule(
         wp10db, zim_task.z_zim_schedule_id
     )
-    if zim_schedule is not None:
-        emails.notify_user_for_failed_scheduled_zim(
-            wp10db, zim_schedule, schedule_ended=False
-        )
+    if zim_schedule is None:
+        return
+    if zim_task.z_is_scheduled:
+        logic_zim_schedules.decrement_remaining_generations(wp10db, zim_schedule.s_id)
+    if status != "failed":
+        return
+    emails.notify_user_for_failed_scheduled_zim(
+        wp10db, zim_schedule, schedule_ended=False
+    )
 
 
 def _handle_zimfarm_uploaded_zim(wp10db, task_id):
@@ -502,8 +507,10 @@ def update_zimfarm_status():
     wp10db = get_db("wp10db")
 
     if data.get("status") in ("failed", "cancelled", None):
-        # Cancelled tasks are skipped: WP1 cancels its own pending tasks when
-        # a selection is rebuilt.
+        # Only failed tasks send an email. A cancelled scheduled run still
+        # counts toward the schedule. WP1 marks the tasks it cancels itself
+        # (when a selection is rebuilt) CANCELLED first, so their hook is a
+        # no-op.
         _handle_zimfarm_task_failure(wp10db, task_id, data.get("status"))
         return "", 204
 

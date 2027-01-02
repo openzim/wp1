@@ -72,8 +72,11 @@ def enqueue_all_projects(redis, wp10db):
 
     # Enqueue all regular WikiProjects as queried from the Wiki DB
     wikidb = wiki_connect()
-    for project_name in logic_project.project_names_to_update(wikidb):
-        enqueue_project(project_name, update_q, upload_q)
+    try:
+        for project_name in logic_project.project_names_to_update(wikidb):
+            enqueue_project(project_name, update_q, upload_q)
+    finally:
+        wikidb.close()
 
     # Enqueue all active custom tables, as found in the WP10 DB
     for custom_name in custom_tables.all_custom_table_names(wp10db):

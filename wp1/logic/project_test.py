@@ -979,7 +979,7 @@ class UpdateProjectAssessmentsTest(ArticlesTest):
         self._assert_updated_quality_ratings(assert_log_len=False)
         self._assert_updated_importance_ratings(assert_log_len=False)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_not_seen_quality(self, patched_site):
         self._insert_pages(self.quality_pages[:-2])
         self._insert_ratings(self.quality_pages[6:], 0, AssessmentKind.QUALITY)
@@ -1012,7 +1012,7 @@ class UpdateProjectAssessmentsTest(ArticlesTest):
             else:
                 self.assertEqual(page_to_rating[r.r_article], r.r_quality)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_not_seen_importance(self, patched_site):
         self._insert_pages(self.importance_pages[:-2])
         self._insert_ratings(self.importance_pages[4:], 0, AssessmentKind.IMPORTANCE)
@@ -1046,7 +1046,7 @@ class UpdateProjectAssessmentsTest(ArticlesTest):
             else:
                 self.assertEqual(page_to_rating[r.r_article], r.r_importance, repr(r))
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_not_seen_null_quality(self, patched_site):
         self._insert_pages(self.quality_pages)
         self._insert_ratings(
@@ -1066,7 +1066,7 @@ class UpdateProjectAssessmentsTest(ArticlesTest):
 
         patched_site.assert_not_called()
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_not_seen_null_importance(self, patched_site):
         self._insert_pages(self.importance_pages)
         self._insert_ratings(
@@ -1101,7 +1101,7 @@ class UpdateProjectAssessmentsTest(ArticlesTest):
         mock_logic_rating.insert_or_update.assert_not_called()
         mock_logic_rating.add_log_for_rating.assert_not_called()
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_removed_quality_still_tagged_importance(self, patched_site):
         """Issue #695: quality removed on-wiki while importance tag remains.
 

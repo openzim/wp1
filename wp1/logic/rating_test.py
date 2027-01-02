@@ -1,5 +1,5 @@
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from wp1.base_db_test import BaseWpOneDbTest
 from wp1.config import override_settings
@@ -898,6 +898,20 @@ class GetAllAssessmentNumbersTest(BaseWpOneDbTest):
             [("Alpha", 0, 1)],
             logic_rating.get_cached_assessment_numbers(self.redis),
         )
+
+    @patch("wp1.logic.rating.get_all_assessment_numbers")
+    @patch("wp1.wp10_db.connect")
+    def test_update_assessment_cache_closes_wp10db_on_error(
+        self, mock_wp10_connect, mock_get_numbers
+    ):
+        mock_wp10 = MagicMock()
+        mock_wp10_connect.return_value = mock_wp10
+        mock_get_numbers.side_effect = RuntimeError("query failure")
+
+        with self.assertRaises(RuntimeError):
+            logic_rating.update_assessment_cache()
+
+        mock_wp10.close.assert_called_once_with()
 
 
 class GetProjectArticlesTest(BaseWpOneDbTest):
