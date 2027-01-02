@@ -27,6 +27,8 @@ tags:
     description: 'Materialized article lists belonging to a Builder.'
   - name: ZIM
     description: 'ZIM file generation via the Zimfarm, and the email notifications for it.'
+  - name: Reading Lists
+    description: "The logged in user's private Reading Lists on Wikipedia."
   - name: OAuth
     description: 'Login/logout via MediaWiki OAuth. Sessions are held in a cookie.'
   - name: Meta
@@ -1177,6 +1179,86 @@ paths:
           description: 'Purpose-separated signed capability from the notification email. Schedule IDs alone are not accepted.'
           schema:
             type: string
+  /reading-lists/:
+    get:
+      summary: "Get the logged in user's Wikipedia Reading Lists."
+      operationId: readingLists
+      tags:
+        - Reading Lists
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 'Successful operation'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lists:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        name:
+                          type: string
+                        is_default:
+                          type: boolean
+                        size:
+                          type: integer
+        '401':
+          description: 'Unauthorized. There is no logged in user.'
+        '403':
+          description: 'WP1 has no access to the Reading Lists. The user must log out and in again to grant it.'
+        '502':
+          description: 'Wikipedia could not be reached, or returned an error.'
+  /reading-lists/{listId}/articles:
+    get:
+      summary: 'Get the articles of a Reading List that belong to the given project.'
+      operationId: readingListArticles
+      tags:
+        - Reading Lists
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: listId
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: project
+          in: query
+          required: true
+          description: 'The domain of a wiki, such as en.wikipedia.org.'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Successful operation'
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  articles:
+                    type: array
+                    items:
+                      type: string
+                  skipped:
+                    type: integer
+                    description: 'How many entries were left out because they belong to another wiki.'
+        '400':
+          description: 'The project parameter is missing.'
+        '401':
+          description: 'Unauthorized. There is no logged in user.'
+        '403':
+          description: 'WP1 has no access to the Reading Lists. The user must log out and in again to grant it.'
+        '404':
+          description: 'The user has no Reading List with that id.'
+        '502':
+          description: 'Wikipedia could not be reached, or returned an error.'
   /oauth/initiate:
     get:
       summary: 'Begin the MediaWiki OAuth handshake.'

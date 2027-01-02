@@ -69,6 +69,25 @@ selection](img/simple_selection_create.png)
    selection. You will be notified if there are any problems you need to
    correct.
 
+## Importing a Wikipedia Reading List
+
+If you save articles to
+[Reading Lists](https://www.mediawiki.org/wiki/Extension:ReadingLists) on
+Wikipedia, you can add them to a Simple Selection. Click _Import from a
+Wikipedia Reading List_ below the articles, pick a list and click _Import_. Only
+articles from the selection's own project are added, and ones you already have
+are not added twice.
+
+The import is a copy: later changes to the Reading List don't change your
+selection. To pick up new articles, edit the selection's articles and import the
+list again. Articles you've removed from the Reading List stay in the selection
+until you remove them there too.
+
+The first time, WP1 may ask you to sign in again, to give it access to your
+Reading Lists.
+
+## After saving
+
 Once you've saved your selection/list, you will be taken to its detail pane on
 the Selections screen, where you can watch its status, download the article
 list once it's ready, and create a ZIM file from it.
