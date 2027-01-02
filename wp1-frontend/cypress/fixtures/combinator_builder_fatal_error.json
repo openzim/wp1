@@ -15,7 +15,7 @@
   "selection_errors": [
     {
       "error_messages": [
-        "Referenced builder Failed Builder (failed-builder) latest selection failed"
+        "Failed Builder failed to build"
       ],
       "referenced_builder_errors": [
         {
@@ -23,9 +23,9 @@
           "builder_name": "Failed Builder",
           "builder_model": "wp1.selection.models.simple",
           "code": "REFERENCED_SELECTION_FAILED",
-          "message": "Referenced builder Failed Builder (failed-builder) latest selection failed",
-          "reason": "latest selection failed",
-          "action": "Open this list, fix the failed selection, then update this Combinator.",
+          "message": "Failed Builder failed to build",
+          "reason": "failed to build",
+          "action": "Open this selection and fix it, then save this combinator again.",
           "status": "FAILED"
         }
       ],

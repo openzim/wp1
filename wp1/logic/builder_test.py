@@ -873,11 +873,11 @@ class BuilderTest(BaseWpOneDbTest):
                     "builder_id": "ref-c",
                     "builder_name": "Ref C",
                     "builder_model": "wp1.selection.models.simple",
-                    "message": "Referenced builder Ref C latest selection failed",
+                    "message": "Ref C failed to build",
                     "status": "FAILED",
                     "code": "REFERENCED_SELECTION_FAILED",
-                    "reason": "latest selection failed",
-                    "action": "Open this list, fix the failed selection, then update this Combinator.",
+                    "reason": "failed to build",
+                    "action": "Open this selection and fix it, then save this combinator again.",
                 }
             ],
             actual,
@@ -907,8 +907,8 @@ class BuilderTest(BaseWpOneDbTest):
         )
         self.assertEqual(
             [
-                "Referenced builder Ref B latest selection failed but can be retried",
-                "Referenced builder Ref C latest selection failed",
+                "Ref B failed to build, but can be retried",
+                "Ref C failed to build",
             ],
             actual["error_messages"],
         )
