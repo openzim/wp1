@@ -10,7 +10,8 @@ test databases).
 Production images (built by CI on every release and published to ghcr.io):
 
 - [`web/`](web/) — the Flask API server, served at
-  [api.wp1.openzim.org](https://api.wp1.openzim.org).
+  [api.wp1.openzim.org](https://api.wp1.openzim.org), and at
+  `wp1-api.wmcloud.org` through a Wikimedia Cloud web proxy.
 - [`frontend/`](frontend/) — builds and serves the Vue frontend at
   [wp1.openzim.org](https://wp1.openzim.org).
 - [`workers/`](workers/) — the RQ workers responsible for the asynchronous
