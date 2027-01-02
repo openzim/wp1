@@ -25,6 +25,8 @@ has more all-time edits than any other account on English Wikipedia. It:
 - Lets users build **selections** — custom article lists defined by
   WikiProject, [Petscan](https://petscan.wmcloud.org/),
   [SPARQL](https://query.wikidata.org/), combinations thereof, or plain lists
+  (which can be imported from Wikipedia
+  [Reading Lists](https://www.mediawiki.org/wiki/Extension:ReadingLists))
   — for slicing Wikipedia content.
 - Turns those selections into **[ZIM files](https://wiki.openzim.org/wiki/ZIM_file_format)**,
   via the [Zimfarm](https://github.com/openzim/zimfarm), for reading offline

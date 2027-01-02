@@ -336,6 +336,11 @@
               v-else-if="row.control === 'wpquery'"
               v-model="draftQuery"
             />
+            <ReadingListImport
+              v-if="fragment === 'simple' && row.key === 'list'"
+              v-model="draft"
+              :project="builder.project"
+            />
 
             <div
               v-if="fieldErrors"
@@ -570,6 +575,7 @@
 <script>
 import DeleteSelectionDialog from './DeleteSelectionDialog.vue';
 import ProjectAutocomplete from './ProjectAutocomplete.vue';
+import ReadingListImport from './ReadingListImport.vue';
 import StatusDot from './StatusDot.vue';
 import TypeBadge from './TypeBadge.vue';
 import WikiProjectQueryFields from './WikiProjectQueryFields.vue';
@@ -596,6 +602,7 @@ export default {
   components: {
     DeleteSelectionDialog,
     ProjectAutocomplete,
+    ReadingListImport,
     StatusDot,
     TypeBadge,
     WikiProjectQueryFields,

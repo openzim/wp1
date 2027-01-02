@@ -291,6 +291,8 @@ class Settings:
         "",
         section="MWOAUTH (Wikimedia OAuth)",
         required_in_production=True,
+        help='Importing Reading Lists needs a consumer with the "Access private '
+        'data about you" grant.',
     )
     MWOAUTH_CONSUMER_SECRET: str = _field(
         "",

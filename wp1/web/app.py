@@ -17,6 +17,7 @@ from wp1.web.builders import builders
 from wp1.web.db import get_db, has_db
 from wp1.web.oauth import oauth
 from wp1.web.projects import projects
+from wp1.web.reading_lists import reading_lists
 from wp1.web.selection import selection
 from wp1.web.sites import sites
 from wp1.web.zim_emails import zim_emails
@@ -116,6 +117,7 @@ def create_app(session_type="redis"):
     app.register_blueprint(builders, url_prefix="/v1/builders")
     app.register_blueprint(zim_emails, url_prefix="/v1/zim")
     app.register_blueprint(oauth, url_prefix="/v1/oauth")
+    app.register_blueprint(reading_lists, url_prefix="/v1/reading-lists")
 
     return app
     return app

@@ -114,6 +114,11 @@
               style="resize: vertical"
               :placeholder="simplePlaceholder"
             ></textarea>
+            <ReadingListImport
+              v-model="articles"
+              class="mt-2"
+              :project="project"
+            />
           </div>
 
           <div v-else-if="source === 'sparql'" id="items">
@@ -307,6 +312,7 @@
 
 <script>
 import ProjectAutocomplete from './ProjectAutocomplete.vue';
+import ReadingListImport from './ReadingListImport.vue';
 import SitePicker from './SitePicker.vue';
 import SelectionsNullState from './SelectionsNullState.vue';
 import WikiProjectQueryFields from './WikiProjectQueryFields.vue';
@@ -355,6 +361,7 @@ export default {
   name: 'NewSelectionPage',
   components: {
     ProjectAutocomplete,
+    ReadingListImport,
     SelectionsNullState,
     SitePicker,
     WikiProjectQueryFields,
