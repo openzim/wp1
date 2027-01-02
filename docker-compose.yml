@@ -83,7 +83,12 @@ services:
     image: ghcr.io/openzim/wp1-web:release
     container_name: wp1bot-web
     environment:
-      - VIRTUAL_HOST=api.wp1.openzim.org
+      # wp1-api.wmcloud.org is a Wikimedia Cloud web proxy to this host, which
+      # Wikipedia's Content Security Policy lets on-wiki scripts call. That
+      # proxy terminates public TLS, so the name needs no certificate of its
+      # own: CERT_NAME serves it with the api.wp1.openzim.org one.
+      - VIRTUAL_HOST=api.wp1.openzim.org,wp1-api.wmcloud.org
+      - CERT_NAME=api.wp1.openzim.org
       - LETSENCRYPT_HOST=api.wp1.openzim.org
       - LETSENCRYPT_EMAIL=contact@openzim.org
       - HTTPS_METHOD=redirect
