@@ -8,7 +8,7 @@ import wp1.logic.api.page as api_page
 
 class TestApiPage(unittest.TestCase):
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect(self, patched_site):
         patched_site.api.return_value = {
             "query": {
@@ -50,7 +50,7 @@ class TestApiPage(unittest.TestCase):
             }
         }
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect_replace_namespace(self, patched_site):
         patched_site.api.return_value = self._redirect_response(
             118, "Draft:Foo Bar Baz"
@@ -60,7 +60,7 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual(118, actual["ns"])
         self.assertEqual("Foo_Bar_Baz", actual["title"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect_main_namespace_keeps_colon(self, patched_site):
         patched_site.api.return_value = self._redirect_response(
             0, "Star Wars: Episode I"
@@ -70,7 +70,7 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual(0, actual["ns"])
         self.assertEqual("Star_Wars:_Episode_I", actual["title"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_redirect_interwiki(self, patched_site):
         patched_site.api.return_value = {
             "query": {
@@ -88,7 +88,7 @@ class TestApiPage(unittest.TestCase):
         actual = api_page.get_redirect("Foo_Bar")
         self.assertIsNone(actual)
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_moves(self, patched_site):
         patched_site.logevents.return_value = [
             {
@@ -107,7 +107,7 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual("Foo_Bar_Baz", actual[0]["title"])
         self.assertEqual(datetime(2018, 12, 25, 1, 2, 3), actual[0]["timestamp_dt"])
 
-    @patch("wp1.logic.api.page.site")
+    @patch("wp1.api.site")
     def test_get_move_replace_namespace(self, patched_site):
         patched_site.logevents.return_value = [
             {
@@ -124,3 +124,50 @@ class TestApiPage(unittest.TestCase):
         self.assertEqual(14, actual[0]["ns"])
         self.assertEqual("Foo_Bar_Baz", actual[0]["title"])
         self.assertEqual(datetime(2018, 12, 25, 1, 2, 3), actual[0]["timestamp_dt"])
+
+    def test_get_redirect_and_moves_see_site_assigned_by_login(self):
+        fake_site = MagicMock()
+        fake_site.logged_in = True
+        fake_site.api.return_value = self._redirect_response(0, "Target Page")
+        fake_site.logevents.return_value = [
+            {
+                "params": {"target_ns": 0, "target_title": "Target Page"},
+                "timestamp": time.gmtime(1545699723),
+            }
+        ]
+
+        import wp1.api as api
+
+        def fake_login():
+            api.site = fake_site
+            return True
+
+        with patch("wp1.api.site", None), patch(
+            "wp1.api.login", side_effect=fake_login
+        ):
+            redir = api_page.get_redirect("Old_Page")
+            self.assertIsNotNone(redir)
+            self.assertEqual("Target_Page", redir["title"])
+
+        with patch("wp1.api.site", None), patch(
+            "wp1.api.login", side_effect=fake_login
+        ):
+            moves = api_page.get_moves("Old_Page")
+            self.assertIsNotNone(moves)
+            self.assertEqual("Target_Page", moves[0]["title"])
+
+    @patch("wp1.api.site")
+    def test_get_redirect_missing_target_or_empty_redirects(self, patched_site):
+        for payload in (
+            {"query": {"redirects": []}},
+            {
+                "query": {
+                    "redirects": [{"to": "Missing Page"}],
+                    "pages": {"-1": {"ns": 0, "title": "Missing Page", "missing": ""}},
+                }
+            },
+            {"query": {"redirects": [{"to": "No Pages"}]}},
+        ):
+            with self.subTest(payload=payload):
+                patched_site.api.return_value = payload
+                self.assertIsNone(api_page.get_redirect("Old_Page"))

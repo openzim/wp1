@@ -5,8 +5,7 @@ from datetime import datetime
 from typing import TypedDict
 
 import wp1.logic.util as logic_util
-from wp1.api import login as site_login
-from wp1.api import site
+from wp1 import api
 from wp1.constants import TS_FORMAT
 
 logger = logging.getLogger(__name__)
@@ -21,15 +20,15 @@ class PageTarget(TypedDict):
 
 def get_redirect(title_with_ns: str) -> PageTarget | None:
     logger.debug("Querying api for redirects for %s", title_with_ns)
-    site_login()
-    if site is None or not site.logged_in:
+    api.login()
+    if api.site is None or not api.site.logged_in:
         return None
 
     res = None
     retries = 3
     while retries:
         try:
-            res = site.api(
+            res = api.site.api(
                 "query", titles=title_with_ns, redirects=1, prop="revisions", rvlimit=1
             )
             break
@@ -44,6 +43,7 @@ def get_redirect(title_with_ns: str) -> PageTarget | None:
     if (
         "query" not in res
         or "redirects" not in res["query"]
+        or not res["query"]["redirects"]
         or len(res["query"]["redirects"][0]["to"]) == 0
     ):
         return None
@@ -53,8 +53,16 @@ def get_redirect(title_with_ns: str) -> PageTarget | None:
         # has no "pages" entry for it.
         return None
 
-    key = next(iter(res["query"]["pages"]))
-    page = res["query"]["pages"][key]
+    pages = res["query"].get("pages")
+    if not pages:
+        return None
+
+    key = next(iter(pages))
+    page = pages[key]
+    revisions = page.get("revisions")
+    if not revisions:
+        # Redirect targets a missing (redlink) page with no revisions.
+        return None
     title = page["title"].replace(" ", "_")
     if page["ns"] != 0:
         # Like get_moves, return the title without its namespace prefix.
@@ -62,21 +70,21 @@ def get_redirect(title_with_ns: str) -> PageTarget | None:
     return {
         "ns": page["ns"],
         "title": title,
-        "timestamp_dt": datetime.strptime(page["revisions"][0]["timestamp"], TS_FORMAT),
+        "timestamp_dt": datetime.strptime(revisions[0]["timestamp"], TS_FORMAT),
     }
 
 
 def get_moves(title_with_ns: str) -> list[PageTarget] | None:
     logger.debug("Querying api for moves of page %s", title_with_ns)
-    site_login()
-    if site is None or not site.logged_in:
+    api.login()
+    if api.site is None or not api.site.logged_in:
         return None
 
     res = None
     retries = 3
     while retries:
         try:
-            res = site.logevents(title=title_with_ns, type="move")
+            res = api.site.logevents(title=title_with_ns, type="move")
             break
         except:
             logger.exception("Error contacting API for moves, retrying...")
