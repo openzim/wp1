@@ -2060,6 +2060,25 @@ class BuildersTest(BaseWebTestcase):
         patched_notify_user.assert_not_called()
 
     @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
+    def test_last_scheduled_zim_cancelled_exhausts_schedule(self, notify_user):
+        builder_id = self._insert_builder()
+        self._insert_selections(builder_id, zim_status="REQUESTED", is_scheduled=1)
+        self._insert_zim_schedule(email="test@example.com", remaining_generations=1)
+        self.app = create_app()
+        with self.override_db(self.app), self.app.test_client() as client:
+            with client.session_transaction() as sess:
+                sess["user"] = self.USER
+            response = client.post(
+                "/v1/builders/zim/status?token=hook-token-abc",
+                json={"id": "task-id-1234", "status": "cancelled"},
+            )
+            self.assertEqual(204, response.status_code)
+            status = client.get(f"/v1/builders/{builder_id}/zim/status").get_json()
+        self.assertEqual("FAILED", status["status"])
+        self.assertIsNone(status["active_schedule"])
+        notify_user.assert_not_called()
+
+    @patch("wp1.web.emails.notify_user_for_failed_scheduled_zim")
     def test_update_zimfarm_status_failed_missing_schedule(self, patched_notify_user):
         builder_id = self._insert_builder()
         self._insert_selections(builder_id, zim_status="REQUESTED")
