@@ -181,7 +181,10 @@ def respond_to_scheduled_zim_job_failed(job, connection, type, value, traceback)
         zim_schedule = zim_schedules.get_zim_schedule(wp10db, zim_schedule_id)
         if zim_schedule is None:
             return
-        notify_user_for_failed_scheduled_zim(wp10db, zim_schedule, schedule_ended=True)
+        if zim_schedules.end_failed_schedule(wp10db, zim_schedule_id, job.id):
+            notify_user_for_failed_scheduled_zim(
+                wp10db, zim_schedule, schedule_ended=True
+            )
     finally:
         wp10db.close()
 
