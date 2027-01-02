@@ -1,3 +1,4 @@
+import io
 from unittest.mock import MagicMock, call, patch
 
 import requests
@@ -10,7 +11,7 @@ from wp1.selection.models.petscan import MAX_REDIRECTS, Builder as PetscanBuilde
 
 class PetscanBuilderTest(BaseWpOneDbTest):
 
-    mock_response = "Foo\nBar"
+    mock_response = [b"Foo", b"Bar"]
 
     def setUp(self):
         super().setUp()
@@ -28,7 +29,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
     @patch("wp1.selection.models.petscan.requests.get")
     def test_materialize(self, mock_requests_get):
         mock_requests_get.return_value.status_code = 200
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         self.builder.materialize(
             self.s3, self.wp10db, self.builder_model, "text/tab-separated-values", 1
@@ -38,9 +39,62 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         self.assertEqual(actual.s_builder_id, b"1a-2b-3c-4d")
 
     @patch("wp1.selection.models.petscan.requests.get")
+    def test_materialize_plain_text(self, mock_requests_get):
+        response = requests.Response()
+        response.status_code = 200
+        response.encoding = "ISO-8859-1"
+        response.raw = io.BytesIO("São Paulo\r\n\r\nNew York\r\n".encode("utf-8"))
+        mock_requests_get.return_value = response
+
+        self.builder.materialize(
+            self.s3, self.wp10db, self.builder_model, "text/tab-separated-values", 1
+        )
+
+        actual = get_first_selection(self.wp10db)
+        self.assertEqual(actual.s_article_count, 2)
+        self.assertEqual(
+            self.s3.upload_fileobj.call_args[0][0].read(),
+            "São_Paulo\nNew_York".encode("utf-8"),
+        )
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_materialize_blank_response(self, mock_requests_get):
+        response = requests.Response()
+        response.status_code = 200
+        response.raw = io.BytesIO(b"\r\n \n")
+        mock_requests_get.return_value = response
+
+        self.builder.materialize(
+            self.s3, self.wp10db, self.builder_model, "text/tab-separated-values", 1
+        )
+
+        self.assertEqual(get_first_selection(self.wp10db).s_status, b"FAILED")
+        self.s3.upload_fileobj.assert_not_called()
+
+    @patch("wp1.selection.models.petscan.requests.get")
+    def test_materialize_interrupted_response(self, mock_requests_get):
+        def stream(*args, **kwargs):
+            yield b"Paris\n"
+            raise requests.exceptions.ChunkedEncodingError()
+
+        response = requests.Response()
+        response.status_code = 200
+        response.raw = MagicMock()
+        response.raw.stream.side_effect = stream
+        mock_requests_get.return_value = response
+
+        self.builder.materialize(
+            self.s3, self.wp10db, self.builder_model, "text/tab-separated-values", 1
+        )
+
+        self.assertEqual(get_first_selection(self.wp10db).s_status, b"CAN_RETRY")
+        self.s3.upload_fileobj.assert_not_called()
+        response.raw.close.assert_called_once()
+
+    @patch("wp1.selection.models.petscan.requests.get")
     def test_build(self, mock_requests_get):
         mock_requests_get.return_value.status_code = 200
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         actual = self.builder.build(
             "text/tab-separated-values", url="https://petscan.wmcloud.org/?psid=42"
@@ -79,7 +133,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_no_format(self, mock_requests_get):
         mock_requests_get.return_value.status_code = 200
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         self.builder.build(
             "text/tab-separated-values", url="https://petscan.wmcloud.org/?psid=42"
@@ -88,12 +142,13 @@ class PetscanBuilderTest(BaseWpOneDbTest):
             "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
             allow_redirects=False,
+            stream=True,
         )
 
     @patch("wp1.selection.models.petscan.requests.get")
     def test_build_other_format(self, mock_requests_get):
         mock_requests_get.return_value.status_code = 200
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         self.builder.build(
             "text/tab-separated-values",
@@ -103,6 +158,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
             "https://petscan.wmcloud.org/?psid=42&format=plain",
             headers={"User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"},
             allow_redirects=False,
+            stream=True,
         )
 
     @patch("wp1.selection.models.petscan.requests.get")
@@ -111,7 +167,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
             requests.exceptions.HTTPError
         )
         mock_requests_get.return_value.status_code = 500
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         with self.assertRaises(Wp1FatalSelectionError):
             self.builder.build(
@@ -138,13 +194,15 @@ class PetscanBuilderTest(BaseWpOneDbTest):
         }
         final_resp = MagicMock()
         final_resp.status_code = 200
-        final_resp.text = self.mock_response
+        final_resp.iter_lines.return_value = self.mock_response
         mock_requests_get.side_effect = [redirect_resp, final_resp]
 
         actual = self.builder.build(
             "text/tab-separated-values", url="http://petscan.wmcloud.org/?psid=42"
         )
         self.assertEqual(b"Foo\nBar", actual)
+        redirect_resp.close.assert_called_once()
+        final_resp.close.assert_called_once()
         self.assertEqual(
             mock_requests_get.call_args_list,
             [
@@ -154,6 +212,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
                         "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
                     },
                     allow_redirects=False,
+                    stream=True,
                 ),
                 call(
                     "https://petscan.wmcloud.org/?psid=42&format=plain",
@@ -161,6 +220,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
                         "User-Agent": "WP 1.0 bot 1.0.0/Audiodude <audiodude@gmail.com>"
                     },
                     allow_redirects=False,
+                    stream=True,
                 ),
             ],
         )
@@ -281,7 +341,7 @@ class PetscanBuilderTest(BaseWpOneDbTest):
     def test_build_url_with_whitespace(self, mock_requests_get):
         """Test that URLs with whitespace are trimmed before building."""
         mock_requests_get.return_value.status_code = 200
-        mock_requests_get.return_value.text = self.mock_response
+        mock_requests_get.return_value.iter_lines.return_value = self.mock_response
 
         actual = self.builder.build(
             "text/tab-separated-values",
