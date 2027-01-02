@@ -3,7 +3,9 @@
 from pymysql.connections import Connection
 
 
-def create_or_update_user(wp10db, user_id, username, email=None):
+def create_or_update_user(
+    wp10db: Connection, user_id: str, username: str, email: str | None = None
+) -> None:
 
     with wp10db.cursor() as cursor:
         cursor.execute(
@@ -19,7 +21,7 @@ def create_or_update_user(wp10db, user_id, username, email=None):
         wp10db.commit()
 
 
-def user_exists(wp10db, user_id):
+def user_exists(wp10db: Connection, user_id: str) -> bool:
 
     with wp10db.cursor() as cursor:
         cursor.execute("SELECT 1 FROM users WHERE u_id = %s", (user_id,))

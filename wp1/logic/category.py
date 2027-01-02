@@ -1,9 +1,10 @@
 import attr
+from pymysql.connections import Connection
 
 from wp1.models.wp10.category import Category
 
 
-def insert_or_update(wp10db, category):
+def insert_or_update(wp10db: Connection, category: Category) -> None:
     with wp10db.cursor() as cursor:
         cursor.execute(
             """

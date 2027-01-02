@@ -1,4 +1,5 @@
 import datetime
+from typing import Any, cast
 
 import attr
 from redis import Redis
@@ -33,11 +34,11 @@ def _key_filter(value: int | str | bytes) -> str:
     return "*" if _is_wildcard(value) else _escape_redis_glob(value)
 
 
-def insert_or_update(redis: Redis, log: Log):
+def insert_or_update(redis: Redis, log: Log) -> None:
     # The date component keeps each day's log for an article in its own key.
     log_key = gen_redis_log_key(
         project=log.l_project,
-        namespace=log.l_namespace,
+        namespace=str(log.l_namespace),
         action=log.l_action,
         article=log.l_article,
         date=log.l_timestamp[:8],
@@ -80,13 +81,13 @@ def get_logs(
 
     logs: list[Log] = []
     for log_key in redis.scan_iter(match=key, _type="HASH"):
-        data = redis.hgetall(log_key)
+        data = cast(dict[bytes, bytes], redis.hgetall(log_key))
         # Skip keys that expired between scan_iter and hgetall.
         if not data:
             continue
 
         # convert the data according to the field types of the Log object
-        log_dict = {
+        log_dict: dict[str, Any] = {
             k.decode("utf-8"): v if v != REDIS_NULL else None for k, v in data.items()
         }
         if log_dict["l_namespace"] is not None:

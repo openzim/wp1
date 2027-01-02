@@ -1,6 +1,7 @@
 import json
 import logging
 from datetime import timedelta
+from typing import TypedDict, cast
 
 import mwclient
 import mwclient.errors
@@ -11,6 +12,12 @@ from redis.exceptions import RedisError
 from wp1.api import MW_USER_AGENT
 
 logger = logging.getLogger(__name__)
+
+
+class SiteData(TypedDict):
+    projects: list[str]
+    dbnames: dict[str, str]
+
 
 CACHE_KEY = "site_data"
 CACHE_TTL = timedelta(days=1)
@@ -24,7 +31,7 @@ FETCH_ERRORS = (
 )
 
 
-def _fetch_site_data() -> dict:
+def _fetch_site_data() -> SiteData:
     """Fetches the sitematrix from meta.wikimedia.org.
 
     Returns a dict with 'projects', the ordered list of language project
@@ -34,8 +41,8 @@ def _fetch_site_data() -> dict:
     site = mwclient.Site("meta.wikimedia.org", clients_useragent=MW_USER_AGENT)
     sitematrix = site.api("sitematrix")["sitematrix"]
 
-    projects = []
-    dbnames = {}
+    projects: list[str] = []
+    dbnames: dict[str, str] = {}
     for key, value in sitematrix.items():
         if key == "count":
             continue
@@ -49,9 +56,9 @@ def _fetch_site_data() -> dict:
     return {"projects": projects, "dbnames": dbnames}
 
 
-def get_site_data(redis: Redis) -> dict:
+def get_site_data(redis: Redis) -> SiteData:
     """Returns the sitematrix data, from the redis cache if possible."""
-    raw = redis.get(CACHE_KEY)
+    raw = cast(bytes | str | None, redis.get(CACHE_KEY))
     if raw is not None:
         try:
             return json.loads(raw)

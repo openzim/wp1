@@ -1,6 +1,9 @@
 import datetime
 import re
 import time
+from typing import overload
+
+from pymysql.connections import Connection
 
 from wp1.conf import get_conf
 from wp1.constants import AssessmentKind, TS_FORMAT_WP10
@@ -21,7 +24,7 @@ def as_text(value: bytes | str | int | None) -> str:
     return str(value)
 
 
-def wp10_timestamp_to_unix(ts):
+def wp10_timestamp_to_unix(ts: bytes | None) -> int:
     if ts is None:
         raise ValueError("Cannot convert None timestamp")
     dt = datetime.datetime.strptime(ts.decode("utf-8"), TS_FORMAT_WP10)
@@ -41,9 +44,30 @@ def wp10_timestamp_to_unix(ts):
     )
 
 
+@overload
 def category_for_project_by_kind(
-    project_name, kind, category_prefix=True, use_alt=False
-):
+    project_name: bytes,
+    kind: AssessmentKind,
+    category_prefix: bool = True,
+    use_alt: bool = False,
+) -> bytes: ...
+
+
+@overload
+def category_for_project_by_kind(
+    project_name: str,
+    kind: AssessmentKind,
+    category_prefix: bool = True,
+    use_alt: bool = False,
+) -> str: ...
+
+
+def category_for_project_by_kind(
+    project_name: str | bytes,
+    kind: AssessmentKind,
+    category_prefix: bool = True,
+    use_alt: bool = False,
+) -> str | bytes:
     if kind == AssessmentKind.QUALITY:
         kind_tag = BY_QUALITY_STR
     elif kind == AssessmentKind.IMPORTANCE:
@@ -67,23 +91,23 @@ def category_for_project_by_kind(
     return category.encode("utf-8") if return_bytes else category
 
 
-def is_namespace_acceptable(ns):
+def is_namespace_acceptable(ns: int) -> bool:
     if ns < 0 or ns == 2 or ns % 2 == 1:
         return False
     return True
 
 
-def title_for_api(wp10db, namespace, title):
-    title = title.decode("utf-8")
+def title_for_api(wp10db: Connection, namespace: int, title: bytes) -> str:
+    title_str = title.decode("utf-8")
     ns_str = int_to_ns(wp10db)[namespace].decode("utf-8")
-    return "%s:%s" % (ns_str, title)
+    return "%s:%s" % (ns_str, title_str)
 
 
-_NS_TO_INT = None
-_INT_TO_NS = None
+_NS_TO_INT: dict[bytes, int] | None = None
+_INT_TO_NS: dict[int, bytes] | None = None
 
 
-def ns_to_int(wp10db):
+def ns_to_int(wp10db: Connection) -> dict[bytes, int]:
     global _NS_TO_INT
     if _NS_TO_INT is not None:
         return _NS_TO_INT
@@ -104,12 +128,12 @@ def ns_to_int(wp10db):
         return _NS_TO_INT
 
 
-def int_to_ns(wp10db):
+def int_to_ns(wp10db: Connection) -> dict[int, bytes]:
     global _INT_TO_NS
     if _INT_TO_NS is None:
         _INT_TO_NS = {v: k for k, v in ns_to_int(wp10db).items()}
     return _INT_TO_NS
 
 
-def safe_name(name):
+def safe_name(name: str) -> str:
     return "".join(c for c in name if re.match(r"\w|\.|-|_", c)).strip()
